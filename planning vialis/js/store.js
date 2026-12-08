@@ -1,0 +1,401 @@
+/* PlanTech — couche de données : mode serveur partagé (temps réel) ou mode local (IndexedDB) */
+(function (G) {
+  'use strict';
+  const U = G.U;
+  const LS_SESSION = 'plantech.session';
+  const LS_PREFS = 'plantech.prefs';
+  const COLS = ['interventions', 'decos', 'blocks', 'memos', 'technicians'];
+
+  const Store = {
+    mode: 'local', db: null, user: null, token: null, serverInfo: null,
+    clientId: U.uid('c'), listeners: new Set(), undoStack: [], redoStack: [],
+    online: true, presence: [], es: null, idx: null, saving: false
+  };
+
+  /* ---------------------------------------------------------------- préférences (par poste) */
+  const PREF_DEFAULTS = {
+    theme: 'light', density: 'confort', fontScale: 1, showDeco: true, boardCols: 'auto', animations: true,
+    hiddenTechs: [], edtTech: null, teamFilter: '', lastView: 'planning', hover: true, fit: true, layoutV: 2
+  };
+  try { Store.prefs = Object.assign({}, PREF_DEFAULTS, JSON.parse(localStorage.getItem(LS_PREFS) || '{}')); }
+  catch (e) { Store.prefs = Object.assign({}, PREF_DEFAULTS); }
+  // v2 : planning « comme l'original » (3 techniciens par ligne, semaine entière à l'écran) — appliqué une fois
+  if ((Store.prefs.layoutV || 1) < 2) { Object.assign(Store.prefs, { boardCols: 'auto', fit: true, layoutV: 2 }); try { localStorage.setItem(LS_PREFS, JSON.stringify(Store.prefs)); } catch (e) { /* */ } }
+  Store.setPref = (k, v) => { Store.prefs[k] = v; try { localStorage.setItem(LS_PREFS, JSON.stringify(Store.prefs)); } catch (e) { /* stockage plein */ } };
+
+  /* ---------------------------------------------------------------- événements */
+  Store.on = fn => { Store.listeners.add(fn); return () => Store.listeners.delete(fn); };
+  Store.emit = reason => {
+    Store.idx = null;
+    if (Store.db) G.H.configure(Store.db.settings);
+    Store.listeners.forEach(fn => { try { fn(reason); } catch (e) { console.error(e); } });
+  };
+
+  /* ---------------------------------------------------------------- IndexedDB (mode local) */
+  const IDB = {
+    _db: null,
+    open() {
+      if (this._db) return Promise.resolve(this._db);
+      return new Promise((res, rej) => {
+        if (!G.indexedDB) return rej(new Error('IndexedDB indisponible'));
+        const r = indexedDB.open('plantech', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => { this._db = r.result; res(r.result); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    async get(k) { const db = await this.open(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+    async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); }
+  };
+
+  /* ---------------------------------------------------------------- détection du mode */
+  Store.detect = async () => {
+    if (/^https?:$/.test(location.protocol)) {
+      try {
+        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
+        const r = await fetch('api/ping', { cache: 'no-store', signal: ctl.signal });
+        clearTimeout(tm);
+        if (r.ok) { const j = await r.json(); if (j && j.mode === 'server') { Store.mode = 'server'; Store.serverInfo = j; return 'server'; } }
+      } catch (e) { /* pas de serveur : mode local */ }
+    }
+    Store.mode = 'local';
+    return 'local';
+  };
+
+  Store.api = async (method, path, body) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (Store.token) headers.Authorization = 'Bearer ' + Store.token;
+    let r;
+    try { r = await fetch('api/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }); }
+    catch (e) { const err = new Error('Serveur injoignable'); err.status = 0; throw err; }
+    let j = null; try { j = await r.json(); } catch (e) { /* vide */ }
+    if (!r.ok) { const err = new Error((j && j.error) || ('Erreur ' + r.status)); err.status = r.status; throw err; }
+    return j;
+  };
+
+  /* ---------------------------------------------------------------- base locale */
+  function seedCopy() { return U.clone(G.PLAN_SEED); }
+  Store.makeLocalInitial = () => {
+    const s = seedCopy();
+    const db = {
+      version: 1, rev: 0, createdAt: new Date().toISOString(), settings: s.settings, technicians: s.technicians,
+      interventions: s.interventions, decos: s.decos, blocks: s.blocks, memos: s.memos || [], users: [], log: []
+    };
+    s.users.forEach(u => { const pw = u.password || 'planning'; delete u.password; u.pass = U.hashLocal(pw); u.mustChange = true; db.users.push(u); });
+    db.log.push({ id: 'l_init', t: new Date().toISOString(), by: 'Système', kind: 'system', text: 'Création de la base locale du planning' });
+    return db;
+  };
+  Store.migrate = db => {
+    const seed = G.PLAN_SEED;
+    COLS.concat(['users', 'log']).forEach(k => { if (!Array.isArray(db[k])) db[k] = []; });
+    db.settings = db.settings || {};
+    Object.keys(seed.settings).forEach(k => { if (!(k in db.settings)) db.settings[k] = U.clone(seed.settings[k]); });
+    db.technicians.forEach((t, i) => { if (t.order == null) t.order = i + 1; if (t.active == null) t.active = true; });
+    db.interventions.forEach(it => { if (!Array.isArray(it.techIds)) it.techIds = it.techId ? [it.techId] : []; if (!it.span) it.span = 1; });
+    return db;
+  };
+  Store.loadLocal = async () => {
+    let db = null;
+    try { db = await IDB.get('db'); Store._idb = true; }
+    catch (e) { Store._idb = false; try { db = JSON.parse(localStorage.getItem('plantech.db') || 'null'); } catch (_) { db = null; } }
+    if (!db) { db = Store.makeLocalInitial(); Store.db = db; await Store.saveLocalNow(); }
+    Store.db = Store.migrate(db);
+    G.H.configure(Store.db.settings);
+  };
+  Store.saveLocalNow = async () => {
+    if (Store.mode !== 'local' || !Store.db) return;
+    try {
+      if (Store._idb !== false) await IDB.set('db', Store.db);
+      else localStorage.setItem('plantech.db', JSON.stringify(Store.db));
+      Store.lastSaved = Date.now();
+    } catch (e) { console.error(e); G.UI && G.UI.toast("Impossible d'enregistrer localement : " + e.message, 'error'); }
+  };
+  Store.saveLocal = U.debounce(() => Store.saveLocalNow(), 250);
+
+  /* ---------------------------------------------------------------- sessions */
+  Store.profiles = async () => {
+    if (Store.mode === 'server') { try { return await Store.api('GET', 'profiles'); } catch (e) { return []; } }
+    if (Store.db.settings.showProfiles === false) return [];
+    return Store.db.users.filter(u => !u.disabled).map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, color: u.color }));
+  };
+  Store.login = async (username, password, remember) => {
+    if (Store.mode === 'server') {
+      const r = await Store.api('POST', 'login', { username, password });
+      Store.token = r.token; Store.user = r.user;
+      (remember ? localStorage : sessionStorage).setItem(LS_SESSION, JSON.stringify({ token: r.token }));
+      await Store.fetchState();
+      Store.connect();
+      return Store.user;
+    }
+    const u = Store.db.users.find(x => U.norm(x.username) === U.norm(username) && !x.disabled);
+    if (!u || !U.verifyLocal(password, u.pass)) { const e = new Error('Identifiant ou mot de passe incorrect'); e.status = 401; throw e; }
+    Store.user = u;
+    (remember ? localStorage : sessionStorage).setItem(LS_SESSION, JSON.stringify({ uid: u.id, exp: Date.now() + 30 * 864e5 }));
+    return u;
+  };
+  Store.restore = async () => {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(LS_SESSION) || sessionStorage.getItem(LS_SESSION) || 'null'); } catch (e) { s = null; }
+    if (!s) return null;
+    if (Store.mode === 'server') {
+      if (!s.token) return null;
+      Store.token = s.token;
+      try { Store.user = await Store.api('GET', 'me'); await Store.fetchState(); Store.connect(); return Store.user; }
+      catch (e) { Store.token = null; if (e.status === 401) Store.clearSession(); else throw e; return null; }
+    }
+    if (!s.uid || s.exp < Date.now()) return null;
+    const u = Store.db.users.find(x => x.id === s.uid && !x.disabled);
+    Store.user = u || null;
+    return Store.user;
+  };
+  Store.clearSession = () => { localStorage.removeItem(LS_SESSION); sessionStorage.removeItem(LS_SESSION); };
+  Store.logout = () => {
+    Store.clearSession();
+    if (Store.es) { Store.es.close(); Store.es = null; }
+    Store.user = null; Store.token = null; Store.undoStack = []; Store.redoStack = [];
+  };
+  Store.changePassword = async (oldPw, newPw, userId) => {
+    if (String(newPw).length < 4) throw new Error('Le mot de passe doit contenir au moins 4 caractères');
+    if (Store.mode === 'server') {
+      const r = await Store.api('POST', 'password', { old: oldPw, new: newPw, userId });
+      if (r.token) { Store.token = r.token; const store = localStorage.getItem(LS_SESSION) ? localStorage : sessionStorage; store.setItem(LS_SESSION, JSON.stringify({ token: r.token })); Store.connect(); }
+      if (!userId || userId === Store.user.id) Store.user = r.user;
+      return true;
+    }
+    const target = Store.db.users.find(u => u.id === (userId || Store.user.id));
+    if (!target) throw new Error('Compte introuvable');
+    if (target.id === Store.user.id) { if (!U.verifyLocal(oldPw, target.pass)) throw new Error('Mot de passe actuel incorrect'); target.mustChange = false; }
+    else { if (Store.user.role !== 'admin') throw new Error('Réservé aux administrateurs'); target.mustChange = true; }
+    target.pass = U.hashLocal(newPw);
+    Store.pushLog({ kind: 'user', text: 'Mot de passe modifié : ' + target.name });
+    Store.saveLocal(); Store.emit('users');
+    return true;
+  };
+
+  /* ---------------------------------------------------------------- serveur : état & temps réel */
+  Store.fetchState = async () => {
+    const st = await Store.api('GET', 'state');
+    Store.db = Store.migrate(st);
+    G.H.configure(Store.db.settings);
+  };
+  Store.resync = async () => {
+    if (Store.mode !== 'server') return;
+    try { await Store.fetchState(); Store.emit('resync'); }
+    catch (e) { if (e.status === 401) { G.App && G.App.sessionExpired(); } }
+  };
+  Store.setOnline = v => { if (Store.online !== v) { Store.online = v; Store.emit('online'); } };
+  Store.connect = () => {
+    if (Store.mode !== 'server' || !Store.token || !G.EventSource) return;
+    if (Store.es) Store.es.close();
+    const es = new EventSource('api/events?token=' + encodeURIComponent(Store.token));
+    Store.es = es;
+    es.onopen = () => { if (Store._lost) { Store._lost = false; Store.resync(); } Store.setOnline(true); };
+    es.onerror = () => {
+      Store._lost = true; Store.setOnline(false);
+      if (es.readyState === 2) setTimeout(async () => { try { await Store.api('GET', 'me'); Store.connect(); } catch (e) { if (e.status === 401) G.App && G.App.sessionExpired(); else setTimeout(() => Store.connect(), 4000); } }, 3000);
+    };
+    es.onmessage = ev => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'ops') {
+        if (m.clientId === Store.clientId) return;
+        applyOps(Store.db, m.ops || []);
+        if (m.log) Store.pushLog(m.log, true);
+        Store.db.rev = m.rev;
+        Store.emit('remote');
+        if (m.log && G.UI) G.UI.toast(`<b>${U.esc(m.log.by)}</b> · ${U.esc(m.log.text)}`, 'remote', { html: true, ms: 3500 });
+      } else if (m.type === 'users') {
+        Store.db.users = m.users;
+        const me = m.users.find(u => Store.user && u.id === Store.user.id);
+        if (!me || me.disabled) { G.App && G.App.sessionExpired(); return; }
+        Store.user = me; Store.emit('users');
+      } else if (m.type === 'presence') {
+        Store.presence = m.users || []; Store.emit('presence');
+      } else if (m.type === 'reload') {
+        Store.resync(); G.UI && G.UI.toast('La base a été restaurée par un administrateur', 'info');
+      }
+    };
+  };
+
+  /* ---------------------------------------------------------------- opérations */
+  function applyOps(db, ops) {
+    for (const op of ops) {
+      if (op.col === 'settings') { db.settings = op.item; continue; }
+      const arr = db[op.col]; if (!arr) continue;
+      const id = op.op === 'del' ? op.id : op.item.id;
+      const i = arr.findIndex(x => x.id === id);
+      if (op.op === 'put') { if (i >= 0) arr[i] = op.item; else arr.push(op.item); }
+      else if (op.op === 'del' && i >= 0) arr.splice(i, 1);
+    }
+  }
+  function inverseOps(db, ops) {
+    const inv = [];
+    for (const op of ops) {
+      if (op.col === 'settings') { inv.unshift({ op: 'set', col: 'settings', item: U.clone(db.settings) }); continue; }
+      const id = op.op === 'del' ? op.id : op.item.id;
+      const cur = (db[op.col] || []).find(x => x.id === id);
+      inv.unshift(cur ? { op: 'put', col: op.col, item: U.clone(cur) } : { op: 'del', col: op.col, id });
+    }
+    return inv;
+  }
+  Store.pushLog = (entry, raw) => {
+    const e = raw ? entry : Object.assign({ id: U.uid('l'), t: new Date().toISOString(), by: Store.user ? Store.user.name : 'Système', uid: Store.user && Store.user.id }, entry);
+    Store.db.log.push(e);
+    if (Store.db.log.length > 10000) Store.db.log.splice(0, Store.db.log.length - 10000);
+    return e;
+  };
+
+  /**
+   * Applique des opérations : [{op:'put',col,item}|{op:'del',col,id}|{op:'set',col:'settings',item}]
+   * opt.log = {kind, text, ref}, opt.undoable (défaut true)
+   */
+  Store.commit = async (ops, opt) => {
+    opt = opt || {};
+    if (!ops || !ops.length) return true;
+    const needAdmin = ops.some(o => o.col === 'settings' || o.col === 'technicians');
+    if (!Store.can(needAdmin ? 'admin' : 'edit')) { G.UI && G.UI.toast('Action non autorisée (lecture seule)', 'warn'); return false; }
+    const stamp = new Date().toISOString();
+    ops.forEach(o => { if (o.op === 'put' && o.item && o.col !== 'technicians') { o.item.updatedAt = stamp; o.item.updatedBy = Store.user.name; if (!o.item.createdAt) { o.item.createdAt = stamp; o.item.createdBy = Store.user.name; } } });
+    const inv = inverseOps(Store.db, ops);
+    applyOps(Store.db, ops);
+    if (opt.undoable !== false) {
+      Store.undoStack.push({ ops: U.clone(ops), inv, label: opt.log && opt.log.text });
+      if (Store.undoStack.length > 80) Store.undoStack.shift();
+      if (!opt.isRedo) Store.redoStack = [];
+    }
+    const log = opt.log ? { kind: opt.log.kind || 'edit', text: opt.log.text || '', ref: opt.log.ref || null } : null;
+    if (Store.mode === 'local') {
+      if (log) Store.pushLog(log);
+      Store.emit('commit');
+      Store.saveLocal();
+      return true;
+    }
+    Store.emit('commit');
+    Store.saving = true;
+    try {
+      const res = await Store.api('POST', 'ops', { clientId: Store.clientId, ops, log });
+      if (res.log) Store.pushLog(res.log, true);
+      Store.db.rev = res.rev;
+      Store.saving = false;
+      return true;
+    } catch (e) {
+      Store.saving = false;
+      G.UI && G.UI.toast("Échec de l'enregistrement : " + e.message, 'error');
+      if (e.status === 401) { G.App && G.App.sessionExpired(); return false; }
+      Store.undoStack.pop();
+      await Store.resync();
+      return false;
+    }
+  };
+  Store.undo = async () => {
+    const e = Store.undoStack.pop();
+    if (!e) { G.UI.toast('Rien à annuler', 'info'); return; }
+    const ok = await Store.commit(e.inv, { undoable: false, log: { kind: 'undo', text: 'Annulation — ' + (e.label || 'modification') } });
+    if (ok) { Store.redoStack.push(e); G.UI.toast('Action annulée', 'info', { action: { label: 'Rétablir', fn: Store.redo } }); }
+  };
+  Store.redo = async () => {
+    const e = Store.redoStack.pop();
+    if (!e) { G.UI.toast('Rien à rétablir', 'info'); return; }
+    await Store.commit(e.ops, { isRedo: true, log: { kind: 'redo', text: 'Rétabli — ' + (e.label || 'modification') } });
+  };
+
+  /* ---------------------------------------------------------------- utilisateurs */
+  Store.userApi = {
+    async create(data) {
+      if (Store.mode === 'server') { await Store.api('POST', 'users', data); return; }
+      const uname = U.norm(data.username).replace(/\s+/g, '');
+      if (!uname) throw new Error('Identifiant invalide');
+      if (Store.db.users.some(u => U.norm(u.username) === uname)) throw new Error('Cet identifiant existe déjà');
+      if (String(data.password || '').length < 4) throw new Error('Mot de passe trop court (4 caractères minimum)');
+      Store.db.users.push({ id: U.uid('u'), username: uname, name: data.name || uname, role: data.role, techId: data.techId || null, color: data.color || '#6366f1', pass: U.hashLocal(data.password), mustChange: true });
+      Store.pushLog({ kind: 'user', text: `Compte créé : ${data.name || uname} (${data.role})` });
+      Store.saveLocal(); Store.emit('users');
+    },
+    async update(id, patch) {
+      if (Store.mode === 'server') { await Store.api('PUT', 'users/' + id, patch); return; }
+      const u = Store.db.users.find(x => x.id === id); if (!u) throw new Error('Compte introuvable');
+      const admins = Store.db.users.filter(x => x.role === 'admin' && !x.disabled);
+      if (u.role === 'admin' && ((patch.role && patch.role !== 'admin') || patch.disabled) && admins.length <= 1) throw new Error('Il doit rester au moins un administrateur actif');
+      if (patch.username) { const nn = U.norm(patch.username); if (Store.db.users.some(x => x.id !== id && U.norm(x.username) === nn)) throw new Error('Cet identifiant existe déjà'); patch.username = nn; }
+      Object.assign(u, patch);
+      Store.pushLog({ kind: 'user', text: 'Compte modifié : ' + u.name });
+      Store.saveLocal(); Store.emit('users');
+    },
+    async remove(id) {
+      if (Store.mode === 'server') { await Store.api('DELETE', 'users/' + id); return; }
+      const u = Store.db.users.find(x => x.id === id); if (!u) return;
+      if (u.id === Store.user.id) throw new Error('Vous ne pouvez pas supprimer votre propre compte');
+      if (u.role === 'admin' && Store.db.users.filter(x => x.role === 'admin').length <= 1) throw new Error('Il doit rester au moins un administrateur');
+      Store.db.users = Store.db.users.filter(x => x.id !== id);
+      Store.pushLog({ kind: 'user', text: 'Compte supprimé : ' + u.name });
+      Store.saveLocal(); Store.emit('users');
+    }
+  };
+
+  /* ---------------------------------------------------------------- sauvegarde / restauration */
+  Store.backup = async () => {
+    const name = `plantech-sauvegarde-${U.today()}.json`;
+    if (Store.mode === 'server') {
+      const r = await fetch('api/backup', { headers: { Authorization: 'Bearer ' + Store.token } });
+      if (!r.ok) throw new Error('Sauvegarde impossible');
+      U.download(name, await r.blob());
+    } else U.download(name, JSON.stringify(Store.db, null, 1), 'application/json');
+  };
+  Store.restore_ = async db => {
+    if (!db || !Array.isArray(db.interventions) || !Array.isArray(db.technicians)) throw new Error('Fichier de sauvegarde invalide');
+    if (Store.mode === 'server') { await Store.api('POST', 'restore', { db }); await Store.resync(); return; }
+    const keepUsers = Store.db.users;
+    const next = Store.migrate(db);
+    if (!next.users.length || !next.users.some(u => u.role === 'admin')) next.users = keepUsers;
+    next.users.forEach(u => { if (!u.pass || !String(u.pass).startsWith('sha256$')) { u.pass = U.hashLocal('planning'); u.mustChange = true; } });
+    Store.db = next;
+    Store.pushLog({ kind: 'system', text: 'Restauration complète depuis une sauvegarde' });
+    if (!Store.db.users.some(u => u.id === Store.user.id)) Store.user = Store.db.users.find(u => u.role === 'admin');
+    await Store.saveLocalNow(); Store.emit('resync');
+  };
+
+  /* ---------------------------------------------------------------- droits */
+  Store.can = what => {
+    const r = Store.user && Store.user.role;
+    if (what === 'edit') return r === 'admin' || r === 'planif';
+    if (what === 'admin') return r === 'admin';
+    return !!r;
+  };
+  Store.roleLabel = r => ({ admin: 'Administrateur', planif: 'Planificateur', tech: 'Technicien (lecture seule)' }[r] || r);
+
+  /* ---------------------------------------------------------------- index & accès rapides */
+  Store.index = () => {
+    if (Store.idx) return Store.idx;
+    const byDate = new Map(), decoByDate = new Map(), blocksByDate = new Map();
+    const push = (m, k, v) => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(v); };
+    Store.db.interventions.forEach(i => push(byDate, i.date, i));
+    Store.db.decos.forEach(d => push(decoByDate, d.date, d));
+    Store.db.blocks.forEach(b => push(blocksByDate, b.date, b));
+    decoByDate.forEach(a => a.sort((x, y) => (x.order || 0) - (y.order || 0) || String(x.createdAt || '').localeCompare(String(y.createdAt || ''))));
+    Store.idx = { byDate, decoByDate, blocksByDate, techMap: new Map(Store.db.technicians.map(t => [t.id, t])) };
+    return Store.idx;
+  };
+  Store.itemsOn = (date, techId) => { const a = Store.index().byDate.get(date) || []; return techId ? a.filter(i => i.techIds.includes(techId)) : a; };
+  Store.decosOn = (date, techId) => { const a = Store.index().decoByDate.get(date) || []; return techId ? a.filter(d => d.techId === techId) : a; };
+  Store.blocksOn = (date, techId) => { const a = Store.index().blocksByDate.get(date) || []; return techId ? a.filter(b => b.techId === techId) : a; };
+  Store.itemsBetween = (from, to) => Store.db.interventions.filter(i => i.date >= from && i.date <= to);
+  Store.tech = id => Store.index().techMap.get(id) || null;
+  Store.techs = () => Store.db.technicians.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  Store.activeTechs = () => Store.techs().filter(t => t.active !== false);
+  Store.visibleTechs = () => {
+    const hidden = new Set(Store.prefs.hiddenTechs || []);
+    const team = Store.prefs.teamFilter;
+    return Store.activeTechs().filter(t => !hidden.has(t.id) && (!team || t.team === team));
+  };
+  const S = () => Store.db.settings;
+  Store.type = code => S().types.find(t => t.code === code) || { code: code || '?', label: code || 'Sans type', color: '#94a3b8' };
+  Store.decoType = code => S().decoTypes.find(t => t.code === code) || { code, label: code || '—', short: code || '—', color: '#94a3b8' };
+  Store.status = code => S().statuses.find(s => s.code === code) || S().statuses[0];
+  Store.vcode = code => (S().vcodes || []).find(v => v.code === code) || { code: code || '', label: code || '' };
+  Store.techName = id => { const t = Store.tech(id); return t ? t.name : '?'; };
+  Store.itemLabel = it => `${it.type || ''} ${it.name || it.address || ''}`.trim();
+
+  Store.findUserTech = () => (Store.user && Store.user.techId ? Store.tech(Store.user.techId) : null);
+
+  G.Store = Store;
+  G.applyOps = applyOps;
+})(window);

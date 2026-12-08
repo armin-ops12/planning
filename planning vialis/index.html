@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="Planning des techniciens d'exploitation">
+  <title>Planning Techniciens · PlanTech</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="theme-light density-confort fx-on">
+  <div id="boot" class="boot">
+    <span class="logo3d big"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <p>Chargement du planning…</p>
+  </div>
+  <div id="login" class="login" hidden></div>
+  <div id="app" class="app" hidden>
+    <header class="topbar"></header>
+    <nav class="subbar"></nav>
+    <main id="view" class="viewport"></main>
+  </div>
+  <div id="modals"></div>
+  <div id="layer"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <style id="hlStyle"></style>
+  <noscript><p style="padding:40px;font-family:sans-serif">Activez JavaScript pour utiliser le planning.</p></noscript>
+
+  <script src="js/core.js"></script>
+  <script src="js/seed.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/forms.js"></script>
+  <script src="js/views-planning.js"></script>
+  <script src="js/views-more.js"></script>
+  <script src="js/views-admin.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
