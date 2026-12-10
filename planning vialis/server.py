@@ -46,7 +46,10 @@ MAX_BODY = 40 * 1024 * 1024
 LOG_CAP = 10000
 LOG_SEND = 600
 BACKUP_KEEP = 60
-STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt", ".md"}
+STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt", ".md",
+              ".webmanifest", ".apk"}  # appli mobile : manifeste d'installation et appli Android
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 
 COLLECTIONS = ("interventions", "decos", "blocks", "memos", "technicians", "extraSlots")
 ROLE_COLS = {
@@ -454,13 +457,15 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, ctype="application/json; charset=utf-8", extra=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
-        if len(body) > 2048 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+        compressed = ctype.startswith(("image/png", "image/jpeg", "image/webp", "application/vnd.android"))  # déjà compressés (APK compris)
+        if len(body) > 2048 and not compressed and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             body = gzip.compress(body, 6)
             extra = dict(extra or {}, **{"Content-Encoding": "gzip"})
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (extra or {}):  # un seul en-tête (sinon « no-store » empêche la copie hors connexion)
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
@@ -527,6 +532,8 @@ class Handler(BaseHTTPRequestHandler):
     def static(self, path):
         if path in ("", "/"):
             path = "/index.html"
+        elif path.rstrip("/") in ("/mobile", "/m"):  # adresse courte de la version mobile
+            path = "/mobile.html"
         rel = unquote(path).lstrip("/").replace("\\", "/")
         if rel.startswith("data/") or ".." in rel or rel.startswith("."):
             return self.err(404, "Introuvable")
@@ -537,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             data = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml"):
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml", "application/manifest+json"):
             ctype += "; charset=utf-8"
         if ext == ".js":
             ctype = "text/javascript; charset=utf-8"
