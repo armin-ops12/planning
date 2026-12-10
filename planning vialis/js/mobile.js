@@ -13,6 +13,7 @@
   const IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && 'ontouchend' in document);
   const ANDROID = /Android/i.test(UA);
   const IN_APK = /PlanTechApp/i.test(UA);
+  const DEMO = !!G.PLANTECH_DEMO;  // démonstration en un seul fichier (données fictives, sans serveur)
 
   const M = { tab: 'jour', date: U.today(), techId: null, q: '', offline: false, cachedAt: null, installEvt: null, apk: null, lastPw: '', retryT: null };
   let prefs = {};
@@ -207,10 +208,25 @@
 
   /* ================================================================ liens externes : itinéraire, appel, SMS */
   function openExt(url) {
+    if (DEMO) return demoLink(url);
     // dans l'appli Android, le lien est confié au système (Google Maps, Waze, téléphone…)
     if (IN_APK || /^(tel|sms|geo|mailto):/i.test(url)) { location.href = url; return; }
     const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
+  }
+  // démo affichée dans une page hébergée : le lien est proposé tel quel, à toucher (ouverture hors de la page)
+  function demoLink(url) {
+    const tel = /^(tel|sms):/i.test(url);
+    const label = /^tel:/i.test(url) ? 'Appeler' : /^sms:/i.test(url) ? 'Écrire le SMS' : 'Ouvrir';
+    let shown = url; try { shown = decodeURIComponent(url); } catch (e) { /* */ }
+    const sh = sheet({
+      title: 'Lien externe', cls: 'confirm',
+      body: `<p class="muted sm">Démonstration : touchez le bouton pour ouvrir le lien.${tel ? ' Les appels et SMS ne marchent pas toujours depuis une page de démonstration.' : ''}</p>
+        <a class="btn primary block" href="${esc(url)}" target="_blank" rel="noopener">${U.ic(tel ? 'phone' : 'nav')} ${label}</a>
+        <p class="sm" style="word-break:break-all;margin-top:10px">${esc(shown)}</p>`,
+      foot: '<button type="button" class="btn ghost block" data-close>Fermer</button>'
+    });
+    const a = sh.el.querySelector('a.btn'); if (a) a.addEventListener('click', () => setTimeout(() => sh.close(), 300));
   }
   const NAV_APPS = [{ k: 'google', label: 'Google Maps' }, { k: 'waze', label: 'Waze' }].concat(IOS ? [{ k: 'apple', label: 'Plans (Apple)' }] : []);
   const navUrl = (app, q) => app === 'waze' ? 'https://waze.com/ul?q=' + encodeURIComponent(q) + '&navigate=yes'
@@ -283,7 +299,7 @@
     const b = [];
     if (M.offline) b.push(`<div class="bn off">${U.ic('wifi')}<span>Hors connexion — données du ${fmtAt(M.cachedAt)}. Consultation seule jusqu'au retour du réseau.</span></div>`);
     else if (Store.mode === 'server' && Store.online === false) b.push(`<div class="bn off">${U.ic('wifi')}<span>Connexion perdue — reconnexion en cours…</span></div>`);
-    if (Store.mode === 'local') b.push(`<div class="bn loc">${U.ic('alert')}<span>Mode démo : données enregistrées sur cet appareil uniquement.</span></div>`);
+    if (Store.mode === 'local') b.push(`<div class="bn loc">${U.ic('alert')}<span>${DEMO ? 'Démonstration : rendez-vous fictifs, modifications gardées sur cet appareil uniquement.' : 'Mode démo : données enregistrées sur cet appareil uniquement.'}</span></div>`);
     $('#banners').innerHTML = b.join('');
   }
   function renderNav() {
@@ -445,13 +461,14 @@
       <section class="card" id="inst">${installHtml()}</section>
       <section class="card links">
         <button type="button" data-act="password">${U.ic('key')}<span>Changer mon mot de passe</span>${U.ic('chev-r')}</button>
-        <a href="index.html">${U.ic('grid')}<span>Version ordinateur</span>${U.ic('chev-r')}</a>
+        ${DEMO ? '' : `<a href="index.html">${U.ic('grid')}<span>Version ordinateur</span>${U.ic('chev-r')}</a>`}
         <button type="button" data-act="logout" class="danger">${U.ic('logout')}<span>Se déconnecter</span></button>
       </section>
       <p class="muted sm center">PlanTech mobile${Store.db.settings.company ? ' · ' + esc(Store.db.settings.company) : ''}</p>`;
   }
   function installHtml() {
     const standalone = (G.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    if (DEMO) return `<h3>${U.ic('download')} Installer pour de vrai</h3><p class="muted sm">Ceci est une démonstration avec des données fictives. Avec le serveur du planning : ouvrez son adresse suivie de <b>/mobile</b>. Sur iPhone, dans Safari, touchez <b>Partager</b> puis <b>Sur l'écran d'accueil</b>. Sur Android, installez l'application (APK) depuis cet onglet.</p>`;
     if (IN_APK) {
       const A = G.PlanTechAndroid, v = A && A.version ? A.version() : '';
       return `<h3>Application</h3><p class="ok">${U.ic('check')} Application Android installée${v ? ' (version ' + esc(v) + ')' : ''}.</p>
@@ -993,7 +1010,7 @@
     mine = mySnapshot();
     render();
     if (Store.mode === 'server' && !M.offline) { saveCache(); checkApk(); }
-    if (Store.user.mustChange && !M.offline) setTimeout(() => passwordSheet(true), 300);
+    if (Store.user.mustChange && !M.offline && !DEMO) setTimeout(() => passwordSheet(true), 300);
   }
 
   async function showLogin(msg) {
@@ -1006,6 +1023,7 @@
     L.innerHTML = `<div class="lg-card">
       <div class="lg-logo"><img src="assets/icon.svg" alt=""><div><b>PlanTech</b><small>Planning terrain${co ? ' · ' + esc(co) : ''}</small></div></div>
       ${msg ? `<p class="lg-msg">${esc(msg)}</p>` : ''}
+      ${DEMO ? '<p class="lg-msg">Démonstration avec des rendez-vous fictifs. Touchez <b>Antonin</b> (planificateur, peut prendre des RDV) ou <b>José</b> (prestataire, consultation seule). Mot de passe : <b>planning</b>.</p>' : ''}
       ${profiles.length ? `<div class="lg-prof">${profiles.map(p => `<button type="button" data-u="${esc(p.username)}"><span class="av" style="--c:${p.color || '#6366f1'}">${esc(U.initials(p.name))}</span><small>${esc(p.name)}</small></button>`).join('')}</div>` : ''}
       <form class="mf" autocomplete="on">
         <label class="fl"><span>Identifiant</span><input name="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
@@ -1013,13 +1031,18 @@
         <p class="lg-err" hidden></p>
         <button class="btn primary block big" type="submit">Se connecter</button>
       </form>
-      <p class="lg-foot">${Store.mode === 'server' ? 'Serveur du planning' : 'Mode démo — données sur cet appareil'} · <a href="index.html">Version ordinateur</a></p>
+      <p class="lg-foot">${DEMO ? 'Démonstration — données fictives sur cet appareil' : `${Store.mode === 'server' ? 'Serveur du planning' : 'Mode démo — données sur cet appareil'} · <a href="index.html">Version ordinateur</a>`}</p>
     </div>`;
     const f = L.querySelector('form'), err = L.querySelector('.lg-err');
     $$('[data-u]', L).forEach(b => b.addEventListener('click', () => { f.elements.u.value = b.dataset.u; $$('[data-u]', L).forEach(x => x.classList.toggle('on', x === b)); f.elements.p.focus(); }));
-    f.addEventListener('submit', async e => {
-      e.preventDefault();
-      const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; err.hidden = true;
+    const btn = f.querySelector('button[type="submit"]');
+    // le clic suffit (la touche Entrée « clique » aussi le bouton) : marche même là où l'envoi de formulaire est bloqué
+    btn.addEventListener('click', e => { e.preventDefault(); doLogin(); });
+    f.addEventListener('submit', e => { e.preventDefault(); doLogin(); });
+    async function doLogin() {
+      if (btn.disabled) return;
+      if (!f.reportValidity()) return;
+      btn.disabled = true; err.hidden = true;
       try {
         try { localStorage.removeItem(LS_CACHE); } catch (_) { /* */ }
         await Store.login(f.elements.u.value.trim(), f.elements.p.value, true);
@@ -1029,7 +1052,7 @@
         err.textContent = ex.status === 0 ? 'Serveur injoignable : vérifiez la connexion internet (ou le VPN).' : (ex.message || 'Connexion impossible');
         err.hidden = false; btn.disabled = false;
       }
-    });
+    }
   }
   function showUnreachable() {
     $('#app').hidden = true;
@@ -1062,15 +1085,15 @@
   setInterval(() => { if (Store.user && !$('#app').hidden && M.tab === 'jour' && M.date === U.today()) render(); }, 60000);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); M.installEvt = e; if (M.tab === 'plus') render(); });
   window.addEventListener('beforeunload', () => { if (Store.mode === 'local') Store.saveLocalNow(); });
-  if ('serviceWorker' in navigator && G.isSecureContext && /^https?:$/.test(location.protocol)) {
+  if (!DEMO && 'serviceWorker' in navigator && G.isSecureContext && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js', { scope: './mobile' }).catch(() => { /* facultatif */ });
   }
 
   (async function boot() {
     applyTheme();
     try {
-      const mode = await Store.detect();
-      if (mode === 'local' && /^https?:$/.test(location.protocol)) {
+      const mode = DEMO ? (Store.mode = 'local') : await Store.detect();
+      if (mode === 'local' && !DEMO && /^https?:$/.test(location.protocol)) {
         // page servie par le serveur du planning, mais il ne répond plus (pas de réseau) : dernières données connues
         hideBoot();
         if (loadCache()) { startRetry(); return start(); }
