@@ -1,0 +1,10 @@
+# fichiers propres à chaque PC : jamais sur GitHub
+local.properties
+keystore.properties
+*.jks
+*.keystore
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
