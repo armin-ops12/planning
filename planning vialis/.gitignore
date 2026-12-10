@@ -1,0 +1,7 @@
+# Données propres à chaque installation (base, clé des sessions, sauvegardes) :
+# elles ne doivent jamais aller sur GitHub. Le serveur recrée ce dossier au
+# premier lancement, avec les données de départ de js/seed.js.
+data/
+
+# Fichiers temporaires de Python
+__pycache__/

@@ -20,6 +20,8 @@ Il n'y a rien à installer : ce sont de simples fichiers (HTML, CSS, JavaScript)
 
 Dans ce mode, toutes les modifications sont visibles **en temps réel** sur tous les postes connectés. Les données sont enregistrées dans `data/db.json`.
 
+**Le dossier `data/` n'est pas sur GitHub**, et ne doit pas y aller : il contient les vrais rendez-vous, les comptes et la clé qui signe les connexions. Au premier lancement, le serveur le crée avec les données de départ (rendez-vous fictifs, mot de passe `planning` pour tous). Pour mettre à jour le programme, remplacez les autres fichiers et **gardez votre dossier `data/`**.
+
 ### Mode local (essai, un seul poste)
 
 Double-cliquez sur **`index.html`**. Le planning fonctionne entièrement dans le navigateur, mais les données restent **sur ce poste et dans ce navigateur uniquement**. Il n'y a pas de partage et pas de vraie sécurité : n'importe qui ayant accès au poste peut lire les données.
@@ -154,7 +156,7 @@ Tout se modifie dans **Administration**, sans toucher au code.
 - **Automatique (mode partagé) :** une copie par jour dans `data/backups/`, conservée 60 jours.
 - **Manuelle :** **Administration → Données & options → Télécharger une sauvegarde (.json)**. Le même écran permet de **restaurer** une sauvegarde.
 - La sauvegarde contient les mots de passe sous forme **chiffrée de façon irréversible** (PBKDF2). Rangez-la tout de même dans un endroit privé.
-- Pour changer de poste serveur, copiez tout le dossier, `data/` compris.
+- Pour changer de poste serveur, copiez tout le dossier, `data/` compris. Le dossier `data/` n'étant pas sur GitHub, un téléchargement depuis GitHub ne le contient pas.
 
 ---
 
@@ -183,7 +185,7 @@ js/store.js              stockage (serveur temps réel ou local), annuler / rét
 js/ui.js                 fenêtres, menus, info-bulles, glisser-déposer
 js/forms.js              fiches (rendez-vous, déco/reco, absence) et actions
 js/views-*.js            les différentes vues
-data/                    base de données et sauvegardes (créé au premier lancement)
+data/                    base de données, clé des sessions et sauvegardes (créé au premier lancement, jamais envoyé sur GitHub)
 ```
 
 Le planning est prévu pour durer : les jours fériés sont calculés pour n'importe quelle année, les années à 53 semaines sont gérées, et il n'y a ni dépendance externe ni abonnement.
