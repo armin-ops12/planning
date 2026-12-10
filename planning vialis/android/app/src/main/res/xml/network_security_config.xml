@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Le serveur du planning tourne souvent en http:// sur le réseau de l'entreprise : autorisé. -->
+<!--
+  HTTPS : le serveur du planning utilise en général un certificat fabriqué sur place (autorité « PlanTech »)
+  ou fourni par le service informatique. Une fois ce certificat installé dans les réglages du téléphone
+  (certificats « utilisateur »), l'appli le reconnaît. Aucune erreur de certificat n'est jamais ignorée.
+  http:// reste permis pour un serveur lancé avec l'option « http » (réseau interne de confiance seulement).
+-->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
+            <certificates src="user" />
         </trust-anchors>
     </base-config>
 </network-security-config>

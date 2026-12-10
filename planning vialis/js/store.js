@@ -168,7 +168,7 @@
     Store.user = null; Store.token = null; Store.undoStack = []; Store.redoStack = [];
   };
   Store.changePassword = async (oldPw, newPw, userId) => {
-    if (String(newPw).length < 4) throw new Error('Le mot de passe doit contenir au moins 4 caractères');
+    if (String(newPw).length < 8) throw new Error('Le mot de passe doit contenir au moins 8 caractères');
     if (Store.mode === 'server') {
       const r = await Store.api('POST', 'password', { old: oldPw, new: newPw, userId });
       if (r.token) { Store.token = r.token; const store = localStorage.getItem(LS_SESSION) ? localStorage : sessionStorage; store.setItem(LS_SESSION, JSON.stringify({ token: r.token })); Store.connect(); }
@@ -320,7 +320,7 @@
       const uname = U.norm(data.username).replace(/\s+/g, '');
       if (!uname) throw new Error('Identifiant invalide');
       if (Store.db.users.some(u => U.norm(u.username) === uname)) throw new Error('Cet identifiant existe déjà');
-      if (String(data.password || '').length < 4) throw new Error('Mot de passe trop court (4 caractères minimum)');
+      if (String(data.password || '').length < 8) throw new Error('Mot de passe trop court (8 caractères minimum)');
       Store.db.users.push({ id: U.uid('u'), username: uname, name: data.name || uname, role: data.role, techId: data.techId || null, color: data.color || '#6366f1', pass: U.hashLocal(data.password), mustChange: true });
       Store.pushLog({ kind: 'user', text: `Compte créé : ${data.name || uname} (${data.role})` });
       Store.saveLocal(); Store.emit('users');

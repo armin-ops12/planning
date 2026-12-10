@@ -96,7 +96,7 @@
   Views.userForm = id => {
     const u = id ? Store.db.users.find(x => x.id === id) : null;
     const d = u ? U.clone(u) : { name: '', username: '', role: 'planif', techId: '', color: PALETTE[Store.db.users.length % PALETTE.length] };
-    const suggest = Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 6);
+    const suggest = (() => { const a = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(8)); return Array.from(r, (x, i) => (i === 4 ? '-' : '') + a[x % a.length]).join(''); })(); // tiré au hasard (cryptographique)
     UI.modal({
       title: u ? 'Modifier le compte' : 'Créer un compte', icon: 'shield', cls: 'small',
       body: `<form class="form" autocomplete="off">

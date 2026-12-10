@@ -820,7 +820,7 @@
       sub: forced ? 'Première connexion : le mot de passe de départ doit être remplacé.' : '',
       body: `<form class="mf" autocomplete="off">
         ${askOld ? '<label class="fl"><span>Mot de passe actuel</span><input name="old" type="password" autocomplete="current-password" required></label>' : ''}
-        <label class="fl"><span>Nouveau mot de passe <small>(4 caractères minimum)</small></span><input name="nw" type="password" autocomplete="new-password" required minlength="4"></label>
+        <label class="fl"><span>Nouveau mot de passe <small>(8 caractères minimum)</small></span><input name="nw" type="password" autocomplete="new-password" required minlength="8"></label>
         <label class="fl"><span>Confirmer</span><input name="nw2" type="password" autocomplete="new-password" required></label>
         <p class="lg-err" hidden></p></form>`,
       foot: `${forced ? '' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}<button type="button" class="btn primary" data-save>${U.ic('check')} Enregistrer</button>`,
@@ -829,7 +829,7 @@
         const save = async () => {
           const old = askOld ? f.elements.old.value : M.lastPw, nw = f.elements.nw.value, nw2 = f.elements.nw2.value;
           err.hidden = true;
-          if (nw.length < 4) { err.textContent = 'Le mot de passe doit contenir au moins 4 caractères.'; err.hidden = false; return; }
+          if (nw.length < 8) { err.textContent = 'Le mot de passe doit contenir au moins 8 caractères.'; err.hidden = false; return; }
           if (nw !== nw2) { err.textContent = 'Les deux mots de passe ne sont pas identiques.'; err.hidden = false; return; }
           try { await Store.changePassword(old, nw); M.lastPw = ''; api.close(); UI.toast('Mot de passe modifié', 'success'); render(); }
           catch (e) { err.textContent = e.message || 'Erreur'; err.hidden = false; }
@@ -1059,7 +1059,8 @@
     const L = $('#login'); L.hidden = false;
     L.innerHTML = `<div class="lg-card center"><div class="lg-logo"><img src="assets/icon.svg" alt=""><div><b>PlanTech</b><small>Planning terrain</small></div></div>
       <div class="empty">${U.ic('wifi')}<b>Serveur du planning injoignable</b><small>Vérifiez la connexion internet du téléphone, ou le VPN de l'entreprise si vous êtes hors du bureau.</small></div>
-      <button type="button" class="btn primary block big" onclick="location.reload()">${U.ic('refresh')} Réessayer</button></div>`;
+      <button type="button" class="btn primary block big" data-reload>${U.ic('refresh')} Réessayer</button></div>`;
+    L.querySelector('[data-reload]').addEventListener('click', () => location.reload());
   }
   function logout() {
     Store.logout();
@@ -1108,7 +1109,10 @@
     } catch (e) {
       console.error(e);
       const b = $('#boot');
-      if (b) b.innerHTML = `<p>Erreur de démarrage : ${esc(e.message)}</p><button type="button" class="btn primary" onclick="location.reload()">Réessayer</button>`;
+      if (b) {
+        b.innerHTML = `<p>Erreur de démarrage : ${esc(e.message)}</p><button type="button" class="btn primary" data-reload>Réessayer</button>`;
+        b.querySelector('[data-reload]').addEventListener('click', () => location.reload());
+      }
     }
   })();
 

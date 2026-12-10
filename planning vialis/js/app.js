@@ -581,7 +581,8 @@
       if (u) App.start(); else App.showLogin();
     } catch (e) {
       console.error(e);
-      U.$('#boot').innerHTML = `<p style="color:#fca5a5">Erreur de démarrage : ${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">Réessayer</button>`;
+      U.$('#boot').innerHTML = `<p style="color:#fca5a5">Erreur de démarrage : ${esc(e.message)}</p><button class="btn primary" data-reload>Réessayer</button>`;
+      U.$('#boot [data-reload]').addEventListener('click', () => location.reload());
     }
   })();
 })(window);

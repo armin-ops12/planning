@@ -10,17 +10,20 @@ Il n'y a rien à installer : ce sont de simples fichiers (HTML, CSS, JavaScript)
 
 ### Mode partagé (recommandé pour l'équipe)
 
-1. Python 3.8 ou plus récent doit être installé sur le poste qui sert de serveur ([python.org](https://www.python.org/downloads/), en cochant « Add python.exe to PATH »).
+1. Python 3.9 ou plus récent doit être installé sur le poste qui sert de serveur ([python.org](https://www.python.org/downloads/), en cochant « Add python.exe to PATH »).
 2. Double-cliquez sur **`Lancer-le-planning.bat`**, ou lancez la commande ci-dessous :
    ```
    python server.py
    ```
-3. Le navigateur s'ouvre sur `http://localhost:8080`. La fenêtre noire affiche aussi l'adresse à donner aux collègues, par exemple `http://192.168.1.25:8080`.
+3. Le navigateur s'ouvre sur `https://localhost:8080`. La fenêtre noire affiche aussi l'adresse à donner aux collègues, par exemple `https://192.168.1.25:8080`.
 4. **Laissez la fenêtre ouverte** tant que le planning doit être accessible.
+5. La première fois, installez le **certificat HTTPS** sur chaque poste et chaque téléphone (section 7), sinon le navigateur affiche « connexion non sécurisée ».
+
+Au tout premier lancement, la fenêtre noire affiche un **mot de passe provisoire différent pour chaque compte**. Ils sont aussi écrits dans `data/mots-de-passe-initiaux.txt` : donnez à chacun le sien, puis supprimez ce fichier.
 
 Dans ce mode, toutes les modifications sont visibles **en temps réel** sur tous les postes connectés. Les données sont enregistrées dans `data/db.json`.
 
-**Le dossier `data/` n'est pas sur GitHub**, et ne doit pas y aller : il contient les vrais rendez-vous, les comptes et la clé qui signe les connexions. Au premier lancement, le serveur le crée avec les données de départ (rendez-vous fictifs, mot de passe `planning` pour tous). Pour mettre à jour le programme, remplacez les autres fichiers et **gardez votre dossier `data/`**.
+**Le dossier `data/` n'est pas sur GitHub**, et ne doit pas y aller : il contient les vrais rendez-vous, les comptes et la clé qui signe les connexions. Au premier lancement, le serveur le crée avec les données de départ (rendez-vous fictifs, un mot de passe provisoire par compte) et le certificat HTTPS (`data/tls/`). Pour mettre à jour le programme, remplacez les autres fichiers et **gardez votre dossier `data/`**.
 
 ### Mode local (essai, un seul poste)
 
@@ -34,6 +37,11 @@ Double-cliquez sur **`index.html`**. Le planning fonctionne entièrement dans le
 | `--host 127.0.0.1` | accessible **uniquement** depuis ce poste |
 | `--data D:\planning-data` | dossier des données (`./data` par défaut) |
 | `--no-browser` | ne pas ouvrir le navigateur au démarrage |
+| `--cert serveur.crt --key serveur.key` | utiliser le certificat HTTPS fourni par le service informatique (fichiers PEM) |
+| `--hosts planning.vialis.local,10.0.0.5` | noms ou adresses en plus dans le certificat fabriqué sur place |
+| `--nouveau-certificat` | refabriquer le certificat (à réinstaller ensuite sur les appareils) |
+| `--hsts` | demander aux navigateurs de toujours utiliser https pour ce nom (seulement si aucun autre service du même nom n'est en http) |
+| `--http` | sans chiffrement (déconseillé : réseau interne de confiance uniquement) |
 
 Ces options marchent aussi avec le lanceur, par exemple `Lancer-le-planning.bat --port 9000`.
 
@@ -41,7 +49,9 @@ Ces options marchent aussi avec le lanceur, par exemple `Lancer-le-planning.bat 
 
 ## 2. Comptes et droits
 
-À la première connexion, le mot de passe initial est **`planning`**. L'application oblige ensuite chacun à choisir son propre mot de passe.
+À la première connexion, chacun utilise le **mot de passe provisoire** affiché au premier lancement du serveur (section 1). L'application l'oblige ensuite à choisir son propre mot de passe, de **8 caractères minimum**. L'administrateur peut réinitialiser un mot de passe oublié dans **Administration → Comptes & accès**.
+
+En mode local (sans serveur), le mot de passe initial reste `planning`.
 
 | Identifiant | Rôle | Ce qu'il peut faire |
 |---|---|---|
@@ -146,18 +156,18 @@ C'est une version faite pour le téléphone, **en plus** de la version ordinateu
 
 ### Ouvrir
 
-Ajoutez `/mobile` à l'adresse du serveur, par exemple `http://192.168.1.25:8080/mobile`. Sur ordinateur, l'adresse habituelle ouvre toujours la version ordinateur.
+Ajoutez `/mobile` à l'adresse du serveur, par exemple `https://192.168.1.25:8080/mobile`. Sur ordinateur, l'adresse habituelle ouvre toujours la version ordinateur.
 
 ### Installer sur le téléphone
 
 **Android : l'application (APK), recommandée.**
 
-1. Sur le téléphone, ouvrez l'adresse `…/mobile` dans Chrome et connectez-vous.
+1. Installez d'abord le certificat HTTPS sur le téléphone (section 7). Puis ouvrez l'adresse `…/mobile` dans Chrome et connectez-vous.
 2. Dans l'onglet **Plus**, touchez **Télécharger l'application Android (APK)**. Vous pouvez aussi envoyer le fichier `PlanTech.apk` sur le téléphone.
 3. Ouvrez le fichier téléchargé. Android demande d'autoriser l'installation depuis le navigateur : acceptez. L'application ne vient pas du Play Store, donc Play Protect peut afficher un avertissement : choisissez « Installer quand même ».
-4. Au premier lancement, saisissez l'adresse du serveur, par exemple `192.168.1.25:8080`. Vous pourrez la changer plus tard dans **Plus → Changer l'adresse du serveur**.
+4. Au premier lancement, saisissez l'adresse du serveur, par exemple `192.168.1.25:8080`. L'application essaie d'abord `https://`. Si le certificat n'est pas encore installé, elle l'explique et propose de le télécharger. Vous pourrez changer l'adresse plus tard dans **Plus → Changer l'adresse du serveur**.
 
-**iPhone, ou sans l'APK.** Dans le navigateur, choisissez **Ajouter à l'écran d'accueil** (sur iPhone, dans Safari : Partager → Sur l'écran d'accueil). Avec une adresse en `http://`, on obtient un simple raccourci : l'installation complète (plein écran, ouverture sans réseau) demande une adresse en `https://`. C'est pour cela que l'APK est conseillé sur Android : il marche aussi en `http://`.
+**iPhone, ou sans l'APK.** Une fois le certificat installé, ouvrez `…/mobile` dans le navigateur et choisissez **Ajouter à l'écran d'accueil** (sur iPhone, dans Safari : Partager → Sur l'écran d'accueil). En `https://`, l'installation est complète : plein écran et ouverture sans réseau.
 
 ### Ce qu'on peut faire
 
@@ -201,9 +211,9 @@ Le serveur tourne sur le réseau de l'entreprise. En 4G, le téléphone ne peut 
 
 - le VPN de l'entreprise sur les téléphones ;
 - un réseau privé de type Tailscale, qui relie le serveur et les téléphones ;
-- un accès sécurisé en `https://` (serveur intermédiaire avec certificat).
+- un accès publié par le service informatique (passerelle ou proxy de l'entreprise, avec son propre certificat).
 
-N'ouvrez **jamais** le serveur HTTP directement sur internet. Sans l'une de ces solutions, l'application fonctionne au dépôt (en Wi-Fi) et garde sa copie de la journée pour la consulter dehors.
+Même en HTTPS, n'ouvrez **jamais** le serveur directement sur internet : il est prévu pour le réseau interne. Sans l'une de ces solutions, l'application fonctionne au dépôt (en Wi-Fi) et garde sa copie de la journée pour la consulter dehors.
 
 ### Reconstruire l'APK (facultatif)
 
@@ -244,13 +254,64 @@ Tout se modifie dans **Administration**, sans toucher au code.
 
 ## 7. Réseau et sécurité
 
-- En mode partagé, le serveur est joignable par **tous les postes du réseau** sur le port 8080. **Demandez l'accord du service informatique** avant de le faire tourner sur le réseau de l'entreprise. Pour un usage sur ce seul poste, lancez-le avec `--host 127.0.0.1`.
-- La connexion se fait en HTTP simple (non chiffré) : à utiliser **uniquement sur le réseau interne**, jamais exposé sur internet. Pour les téléphones en 4G, voir la section 4 (VPN ou accès sécurisé).
-- Côté serveur :
-  - mots de passe chiffrés (PBKDF2) ;
-  - sessions signées ;
-  - trop d'échecs de connexion bloquent temporairement l'adresse ;
-  - le dossier `data/` et le code Python ne sont jamais servis au navigateur.
+### HTTPS (chiffrement)
+
+Le serveur fonctionne en **HTTPS par défaut** : les mots de passe et les rendez-vous circulent chiffrés sur le réseau. Les anciennes adresses en `http://` sont renvoyées automatiquement vers `https://`.
+
+Il y a deux possibilités pour le certificat :
+
+1. **Certificat du service informatique (conseillé en entreprise).** Le service informatique fournit un certificat pour le nom du serveur, déjà reconnu par les postes et les téléphones de l'entreprise. Lancez alors :
+   ```
+   python server.py --cert serveur.crt --key serveur.key
+   ```
+   Il n'y a rien à installer sur les appareils.
+2. **Certificat fabriqué sur place (par défaut).** Au premier lancement, le serveur crée une petite autorité de certification « PlanTech », propre à ce poste, et un certificat pour ses noms et adresses.
+   - La clé de l'autorité n'est **jamais enregistrée** : elle ne peut servir à rien d'autre.
+   - Le certificat est valable environ 2 ans. Il se renouvelle seul un mois avant la fin, et il faut alors le réinstaller sur les appareils.
+
+Avec le certificat fabriqué sur place, installez **une seule fois** le fichier `PlanTech-certificat.crt` sur chaque appareil.
+- Sur le serveur, il se trouve dans `data/tls/`.
+- Depuis n'importe quel appareil, il se télécharge à l'adresse `http://<adresse-du-serveur>:8080/certificat`.
+- **Vérifiez l'empreinte** avant d'installer : elle doit être identique à celle affichée par le serveur au démarrage (« Empreinte SHA-256 »).
+
+Installation selon l'appareil :
+
+- **Windows (Edge, Chrome) :** double-cliquez sur **`Installer-le-certificat.bat`**. Sur un autre poste que le serveur, il demande l'adresse du serveur et télécharge le certificat.
+- **Firefox :** Paramètres → Vie privée et sécurité → Certificats → cocher « Utiliser les certificats du système ».
+- **Android :** téléchargez le certificat. Puis **Paramètres → Sécurité → Chiffrement et identifiants → Installer un certificat → Certificat CA**, et choisissez `PlanTech-certificat.crt`. Si le certificat manque, l'application PlanTech propose ces deux étapes.
+- **iPhone / iPad :**
+  1. Ouvrez l'adresse `…/certificat` dans Safari et acceptez le téléchargement du profil.
+  2. **Réglages → Général → VPN et gestion de l'appareil** : installez le profil PlanTech.
+  3. **Réglages → Général → Informations → Réglages des certificats** : activez la confiance totale pour PlanTech.
+
+Si le nom ou l'adresse IP du serveur change, la fenêtre noire le signale. Relancez alors avec `--nouveau-certificat`, puis réinstallez le certificat sur les appareils.
+
+### Autres protections
+
+- **Accès réseau.** Le serveur est joignable par **tous les postes du réseau** sur le port 8080. **Demandez l'accord du service informatique** avant de le faire tourner sur le réseau de l'entreprise. Pour un usage sur ce seul poste, lancez-le avec `--host 127.0.0.1`.
+- **Mots de passe.**
+  - Stockés sous forme irréversible : PBKDF2-SHA256, 200 000 tours, sel aléatoire.
+  - 8 caractères minimum.
+  - Un mot de passe provisoire unique par compte.
+- **Sessions.** Elles sont signées (HMAC-SHA256) et invalidées dès qu'un mot de passe est changé ou qu'un compte est désactivé.
+- **Connexion.**
+  - 10 échecs de connexion en 10 minutes bloquent temporairement l'adresse.
+  - Le temps de réponse est le même, que l'identifiant existe ou non.
+- **Droits.** Ils sont vérifiés par le serveur à chaque action (administrateur, planificateur, lecture seule). Les prestataires ne reçoivent que ce qu'ils ont le droit de voir.
+- **Fichiers servis.** Seuls les fichiers de l'application sont servis : jamais `data/`, le code du serveur, `android/` ni `.git`.
+- **En-têtes de sécurité** sur toutes les pages :
+  - une politique de contenu (CSP) qui interdit tout script étranger ;
+  - une protection contre l'intégration dans une autre page ;
+  - d'autres en-têtes du même type.
+- **Fichiers sensibles.** Ceux de `data/` ne sont lisibles que par le compte qui fait tourner le serveur. Sous Windows, cela dépend des droits du dossier.
+
+### Tests de sécurité
+
+```
+python -m unittest tests/test_securite.py -v
+```
+
+Ces tests lancent le serveur sur une copie de l'application, avec une base neuve : les vraies données ne sont jamais touchées. Le détail des contrôles et des résultats est dans **`RAPPORT-SECURITE.md`**.
 
 ---
 
@@ -259,7 +320,9 @@ Tout se modifie dans **Administration**, sans toucher au code.
 ```
 index.html               page de l'application
 Lancer-le-planning.bat   lanceur Windows (double-clic)
+Installer-le-certificat.bat  installe le certificat HTTPS sur un poste Windows
 server.py                serveur partagé (Python, sans dépendance)
+certificats.py           fabrication du certificat HTTPS (Python, sans dépendance)
 css/app.css              design (clair / sombre, animations 3D)
 js/core.js               dates, semaines ISO, jours fériés, utilitaires
 js/seed.js               données de départ (techniciens, comptes, types, exemple)
@@ -271,11 +334,13 @@ mobile.html              version mobile (adresse …/mobile)
 css/mobile.css           design de la version mobile
 js/mobile.js             version mobile : journée, semaine, recherche, fiches, itinéraire, hors connexion
 manifest.webmanifest     installation sur l'écran d'accueil (nom, icônes)
-sw.js                    copie des fichiers de la version mobile pour l'ouvrir sans réseau (en https)
+sw.js                    copie des fichiers de la version mobile pour l'ouvrir sans réseau
 assets/                  icône de l'application
 PlanTech.apk             application Android à installer sur les téléphones
 android/                 code source de l'application Android
-data/                    base de données, clé des sessions et sauvegardes (créé au premier lancement, jamais envoyé sur GitHub)
+tests/test_securite.py   tests de sécurité automatiques
+RAPPORT-SECURITE.md      rapport de sécurité (mesures, tests, résultats)
+data/                    base, clé des sessions, certificat HTTPS et sauvegardes (créé au premier lancement, jamais envoyé sur GitHub)
 ```
 
 Le planning est prévu pour durer : les jours fériés sont calculés pour n'importe quelle année, les années à 53 semaines sont gérées, et il n'y a ni dépendance externe ni abonnement.
