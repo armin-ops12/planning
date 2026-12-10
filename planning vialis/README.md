@@ -79,13 +79,18 @@ Pour ajouter ou modifier des techniciens et des comptes : **Administration → T
 - **Changer la durée :** tirez le bas du rendez-vous.
 - **Clic droit** sur un rendez-vous : menu rapide (statut, urgence, dupliquer, supprimer…).
 - **Annuler / rétablir :** `Ctrl+Z` / `Ctrl+Y`, ou le bouton « Annuler » de la notification.
-- **URGENT :** le rendez-vous s'affiche en rouge vif avec une bordure épaisse.
-- **Statut :** Planifié, Réalisé (fond **jaune**, comme sur l'ancien planning), Validé, À reporter ou Annulé.
-- **Commune :** ses 3 premières lettres s'affichent dans la case du rendez-vous (par exemple COL, WIN, ING).
+- **Statut :** Réalisé (fond **jaune**, comme sur l'ancien planning) ou Planifié (fond blanc).
+- **URGENTE :** tant qu'elle n'est pas réalisée, la case est **rouge franc**. Une fois réalisée, elle garde une épaisse bordure rouge.
+- **Saisie dans Procable :** case à cocher à côté de URGENTE (aussi dans le clic droit). Le rendez-vous passe en **vert**.
+- **Commune :** menu déroulant Colmar, Ingersheim, Turckheim, Horbourg, Sundhoffen, ou « Autre village… » pour écrire le nom soi-même.
+  - Pour ces 5 communes, la lettre s'affiche dans la colonne **V** (C = Colmar, I = Ingersheim, T = Turckheim, H = Horbourg, S = Sundhoffen), sans répéter « COL ».
+  - Pour un autre village, ses 3 premières lettres s'affichent après l'adresse (par exemple WIN, EGU).
 
 ### Déco / Reco / Autre
 
 Cliquez sur **+ Ajout** dans la colonne de droite d'une journée. Les choix possibles sont : Déco, Avisé, Filtre −, Filtre +, Impayé et Reconnexion, avec l'adresse et la commune. Ces lignes se glissent-déposent elles aussi.
+
+Sur le planning, la ligne affiche d'abord l'**adresse**, puis le nom s'il reste de la place, et le type en 2 lettres : **DE** (Déco), **AV** (Avisé), **F−** / **F+** (Filtre), **IM** (Impayé), **RE** (Reconnexion).
 
 ### Absences et jours fériés
 
@@ -96,7 +101,7 @@ Cliquez sur **+ Ajout** dans la colonne de droite d'une journée. Les choix poss
 ### Affichage et export
 
 - **Affichage :**
-  - densité ;
+  - densité : en mode « Planning ajusté à l'écran », **Compact** fait tenir la semaine entière sans défiler, **Confort** (par défaut) et **Large** donnent des cases plus hautes ;
   - **taille du texte de 80 à 160 %** (nom, adresse et type grossissent ensemble) ;
   - nombre de colonnes ;
   - fiche au survol ;
@@ -104,7 +109,7 @@ Cliquez sur **+ Ajout** dans la colonne de droite d'une journée. Les choix poss
   - équipe affichée ;
   - techniciens masqués.
 - **Mode sombre :** touche `D`.
-- **Recherche :** `Ctrl+K`. Elle trouve un nom, une adresse ou une commune. On peut aussi taper « sem 12 » ou « 25/12 » pour aller à une date.
+- **Recherche :** `Ctrl+K`. Elle trouve un nom, une adresse ou une commune. Un clic sur un résultat (ou `Entrée`) **ouvre directement sa fiche** pour la modifier. On peut aussi taper « sem 12 » ou « 25/12 » pour aller à une date.
 - **Exporter :**
   - CSV pour Excel ;
   - agenda `.ics` (Outlook, Google Agenda, téléphone) ;
@@ -117,10 +122,10 @@ Cliquez sur **+ Ajout** dans la colonne de droite d'une journée. Les choix poss
 
 Tout se modifie dans **Administration**, sans toucher au code.
 
-- **Codes V** (C, H, F, I, S, T) : leurs libellés (Client, Hotline, Fibre…) sont des suppositions. Voir **Statuts & codes**.
+- **Communes du menu déroulant** et leur lettre V : voir **Statuts & codes**. Les autres villages proposés en saisie libre : **Données & options**.
 - **Types REF, P3P et GP** : leur signification exacte n'était pas lisible. Voir **Types d'intervention**.
 - **Équipes** : Jérôme est en RACCO et Gaël en MAINTENANCE. Les autres ont été mis en EXPLOIT par défaut. Voir **Techniciens**.
-- **Données d'exemple** : la semaine 44 (26 au 30 octobre 2026) reprend les rendez-vous des photos. Pour les effacer : bouton sur l'Accueil, ou **Administration → Données & options**.
+- **Données d'exemple** : la semaine 44 (26 au 30 octobre 2026) reprend les rendez-vous des photos. La semaine 50 (7 au 11 décembre 2026) contient des rendez-vous **fictifs** qui montrent les communes, les urgences, la saisie dans Procable et les déco/reco. Pour tout effacer : bouton sur l'Accueil, ou **Administration → Données & options**.
 
 ---
 

@@ -32,6 +32,30 @@
     return out;
   };
 
+  /* ---------------------------------------------------------------- champ Commune : menu déroulant + « Autre village » libre */
+  const OTHER = '__autre__';
+  /** commune à afficher dans la fiche : la commune saisie, sinon celle de l'ancienne lettre V (C → Colmar…) */
+  const initialCommune = o => String(o.commune || '').trim() || ((Store.mainByLetter(o.v) || {}).name || '');
+  const communeField = (value, dis, dlId) => {
+    const m = Store.mainCommune(value), other = !!value && !m;
+    const others = (Store.db.settings.communes || []).filter(c => !Store.mainCommune(c));
+    return `<div class="fld commune-fld"><span>Commune <b class="abbr-prev"></b></span>
+      <select name="communeSel" ${dis}>${!value ? '<option value="" selected>—</option>' : ''}${Store.mainCommunes().map(c => `<option value="${esc(c.name)}" ${m && m.name === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="${OTHER}" ${other ? 'selected' : ''}>Autre village…</option></select>
+      <input name="commune" list="${dlId}" value="${esc(other ? value : '')}" placeholder="Nom du village" maxlength="60" ${other ? '' : 'hidden'} ${dis}>
+      <datalist id="${dlId}">${others.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>`;
+  };
+  const readCommune = f => { const v = f.elements.communeSel.value; return v === OTHER ? String(f.elements.commune.value || '').trim() : v; };
+  /** branche le menu : « Autre village… » fait apparaître la saisie libre ; l'aperçu montre ce qui s'affichera (C ou WIN) */
+  const bindCommune = (el, f) => {
+    const sel = f.elements.communeSel, inp = f.elements.commune, prev = el.querySelector('.abbr-prev');
+    const upd = () => { const t = Store.cityTag({ commune: readCommune(f) }); prev.textContent = t.v || t.ab; };
+    sel.addEventListener('change', () => { inp.hidden = sel.value !== OTHER; if (!inp.hidden) inp.focus(); upd(); });
+    inp.addEventListener('input', upd);
+    upd();
+  };
+  /** lettre V enregistrée avec l'élément (export CSV) : déduite de la commune */
+  const vFor = (commune, oldV) => (commune ? Store.cityTag({ commune }).v : (oldV || ''));
+
   /* ---------------------------------------------------------------- fiche intervention */
   Forms.item = (opts) => {
     opts = opts || {};
@@ -41,10 +65,11 @@
     const today = U.today();
     const it = editing ? U.clone(editing) : {
       id: U.uid('i'), techIds: opts.techIds || (opts.techId ? [opts.techId] : []), date: opts.date || (G.App ? G.App.cur : today),
-      time: opts.time || s.slots[0], span: 1, v: (s.vcodes[0] || {}).code || 'C', name: '', address: '', commune: '', type: (s.types[0] || {}).code,
-      status: s.defaultStatus || 'planifie', urgent: false, phone: '', ref: '', notes: ''
+      time: opts.time || s.slots[0], span: 1, v: '', name: '', address: '', commune: (Store.mainCommunes()[0] || {}).name || '', type: (s.types[0] || {}).code,
+      status: s.defaultStatus || 'planifie', urgent: false, procable: false, phone: '', ref: '', notes: ''
     };
     if (!editing && opts._copy) ['v', 'name', 'address', 'commune', 'type', 'span', 'phone', 'ref', 'notes', 'urgent'].forEach(k => { it[k] = opts._copy[k]; });
+    it.commune = initialCommune(it);
     if (!it.techIds.length) { const mine = Store.findUserTech(); const first = Store.visibleTechs()[0]; it.techIds = [(mine && mine.active !== false ? mine : first || {}).id].filter(Boolean); }
     const techs = Store.activeTechs().concat(Store.techs().filter(t => t.active === false && it.techIds.includes(t.id)));
     const dis = ro ? 'disabled' : '';
@@ -61,22 +86,18 @@
         <label class="fld"><span>Créneau</span><select name="time" ${dis}></select></label>
         <label class="fld"><span>Durée</span><select name="span" ${dis}></select></label>
       </div>
-      <div class="f-grid g2">
-        <label class="fld"><span>Nom du client / site</span><input name="name" class="big up" value="${esc(it.name)}" placeholder="ex. MULLER" maxlength="60" ${dis} autofocus></label>
-        <div class="fld"><span>Code V</span><div class="seg vseg">${s.vcodes.map(v => `<button type="button" class="${it.v === v.code ? 'on' : ''}" data-v="${esc(v.code)}" data-tip="${esc(v.label)}" ${dis}>${esc(v.code)}</button>`).join('')}</div></div>
-      </div>
+      <label class="fld"><span>Nom du client / site</span><input name="name" class="big up" value="${esc(it.name)}" placeholder="ex. MULLER" maxlength="60" ${dis} autofocus></label>
       <div class="f-grid g2a">
         <label class="fld"><span>${U.ic('pin')} Adresse (n° et rue)</span><input name="address" class="big up" value="${esc(it.address)}" placeholder="ex. 12 RUE DES VOSGES" maxlength="90" ${dis}></label>
-        <label class="fld"><span>Commune <b class="abbr-prev">${esc(U.abbr3(it.commune))}</b></span><input name="commune" list="communes-dl" value="${esc(it.commune)}" placeholder="Colmar…" maxlength="60" ${dis}></label>
+        ${communeField(it.commune, dis, 'communes-dl')}
       </div>
-      <datalist id="communes-dl">${(s.communes || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="f-row">
         <label class="f-lbl">${U.ic('tag')} Type d'intervention</label>
         <div class="type-pick">${s.types.map(t => `<button type="button" class="ty ${it.type === t.code ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}" ${dis}><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`).join('')}</div>
       </div>
       <div class="f-grid g2b">
         <div class="fld"><span>Statut</span><div class="status-pick">${s.statuses.map(x => `<button type="button" class="stp ${it.status === x.code ? 'on' : ''}" data-st="${esc(x.code)}" style="--c:${x.color || 'var(--panel)'}" ${dis}><i></i>${esc(x.label)}</button>`).join('')}</div></div>
-        <div class="fld"><span>Priorité</span><button type="button" class="urg-toggle ${it.urgent ? 'on' : ''}" ${dis}>${U.ic('zap')}<b>URGENTE</b><small>${it.urgent ? 'Oui' : 'Non'}</small></button></div>
+        <div class="fld"><span>Priorité / suivi</span><div class="flag-pick"><button type="button" class="urg-toggle ${it.urgent ? 'on' : ''}" ${dis}>${U.ic('zap')}<b>URGENTE</b><small>${it.urgent ? 'Oui' : 'Non'}</small></button><button type="button" class="pro-toggle ${it.procable ? 'on' : ''}" ${dis}><i class="pro-box">${U.ic('check')}</i><b>Saisie dans Procable</b><small>${it.procable ? 'Oui' : 'Non'}</small></button></div></div>
       </div>
       <details class="more" ${it.phone || it.ref || it.notes ? 'open' : ''}>
         <summary>${U.ic('note')} Coordonnées et notes</summary>
@@ -125,27 +146,30 @@
         sel('date').addEventListener('change', () => { fillTimes(); refresh(); });
         sel('time').addEventListener('change', () => { it.time = sel('time').value; fillSpan(); refresh(); });
         sel('span').addEventListener('change', refresh);
-        sel('commune').addEventListener('input', () => { el.querySelector('.abbr-prev').textContent = U.abbr3(sel('commune').value); });
+        bindCommune(el, f);
         el.querySelectorAll('.tp').forEach(b => b.addEventListener('click', () => {
           const id = b.dataset.tid; const i = it.techIds.indexOf(id);
           if (i >= 0) { if (it.techIds.length === 1) return UI.toast('Il faut au moins un technicien', 'warn'); it.techIds.splice(i, 1); } else it.techIds.push(id);
           b.classList.toggle('on', it.techIds.includes(id)); refresh();
         }));
-        el.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { it.v = b.dataset.v; el.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); }));
         el.querySelectorAll('[data-ty]').forEach(b => b.addEventListener('click', () => { it.type = b.dataset.ty; el.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); }));
         el.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { it.status = b.dataset.st; el.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('on', x === b)); }));
         const ut = el.querySelector('.urg-toggle');
         ut.addEventListener('click', () => { it.urgent = !it.urgent; ut.classList.toggle('on', it.urgent); ut.querySelector('small').textContent = it.urgent ? 'Oui' : 'Non'; });
+        const pt = el.querySelector('.pro-toggle');
+        pt.addEventListener('click', () => { it.procable = !it.procable; pt.classList.toggle('on', it.procable); pt.querySelector('small').textContent = it.procable ? 'Oui' : 'Non'; });
         const save = async () => {
-          ['name', 'address', 'commune', 'phone', 'ref', 'notes'].forEach(k => { it[k] = String(sel(k).value || '').trim(); });
+          ['name', 'address', 'phone', 'ref', 'notes'].forEach(k => { it[k] = String(sel(k).value || '').trim(); });
           it.name = it.name.toUpperCase(); it.address = it.address.toUpperCase();
+          it.commune = readCommune(f); it.v = vFor(it.commune, it.v);
+          if (sel('communeSel').value === OTHER && !it.commune) { UI.toast('Écrivez le nom du village', 'warn'); sel('commune').focus(); return; }
           refresh();
           if (!it.name && !it.address) { UI.toast('Indiquez au moins un nom ou une adresse', 'warn'); sel('name').focus(); return; }
           if (!it.techIds.length) return UI.toast('Choisissez un technicien', 'warn');
           if (H.get(it.date)) { const h = H.get(it.date); if (!(await UI.confirm(`Le ${U.fmtLong(it.date)} est un jour férié (${esc(h.name)}) : la journée est bloquée.<br>Planifier quand même ?`, { ok: 'Planifier quand même' }))) return; }
           const before = editing ? `${techNames(editing.techIds)} ${whenLabel(editing.date, editing.time)}` : '';
           const ok = await Store.commit([{ op: 'put', col: 'interventions', item: U.clone(it) }], {
-            log: { kind: editing ? 'edit' : 'create', text: editing ? `Modification : ${desc(it)} (${before} → ${techNames(it.techIds)} ${whenLabel(it.date, it.time)})` : `Création : ${desc(it)} — ${techNames(it.techIds)}, ${whenLabel(it.date, it.time)}${it.urgent ? ' · URGENTE' : ''}`, ref: { col: 'interventions', id: it.id, date: it.date } }
+            log: { kind: editing ? 'edit' : 'create', text: editing ? `Modification : ${desc(it)} (${before} → ${techNames(it.techIds)} ${whenLabel(it.date, it.time)})${it.procable && !editing.procable ? ' · saisie dans Procable' : ''}` : `Création : ${desc(it)} — ${techNames(it.techIds)}, ${whenLabel(it.date, it.time)}${it.urgent ? ' · URGENTE' : ''}${it.procable ? ' · saisie dans Procable' : ''}`, ref: { col: 'interventions', id: it.id, date: it.date } }
           });
           if (ok) { m.close(); G.App.flash(it.id); UI.toast(editing ? 'Intervention mise à jour' : 'Intervention créée', 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
         };
@@ -166,7 +190,8 @@
     const s = Store.db.settings;
     const editing = opts.id ? Store.db.decos.find(x => x.id === opts.id) : null;
     const ro = !Store.can('edit');
-    const d = editing ? U.clone(editing) : { id: U.uid('d'), techId: opts.techId || (Store.visibleTechs()[0] || {}).id, date: opts.date || G.App.cur, v: (s.vcodes[0] || {}).code || 'C', name: '', address: '', commune: '', type: (s.decoTypes[0] || {}).code, status: s.defaultStatus || 'planifie', notes: '' };
+    const d = editing ? U.clone(editing) : { id: U.uid('d'), techId: opts.techId || (Store.visibleTechs()[0] || {}).id, date: opts.date || G.App.cur, v: '', name: '', address: '', commune: (Store.mainCommunes()[0] || {}).name || '', type: (s.decoTypes[0] || {}).code, status: s.defaultStatus || 'planifie', notes: '' };
+    d.commune = initialCommune(d);
     const dis = ro ? 'disabled' : '';
     const body = `<form class="form" autocomplete="off">
       <div class="f-grid g2">
@@ -175,15 +200,11 @@
       </div>
       <div class="f-row"><label class="f-lbl">${U.ic('tag')} Type</label>
         <div class="type-pick deco">${s.decoTypes.map(t => `<button type="button" class="ty ${d.type === t.code ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}" ${dis}><b>${esc(t.short || t.code)}</b><small>${esc(t.label)}</small></button>`).join('')}</div></div>
-      <div class="f-grid g2">
-        <label class="fld"><span>Nom</span><input name="name" class="big up" value="${esc(d.name)}" maxlength="60" ${dis} autofocus></label>
-        <div class="fld"><span>Code V</span><div class="seg vseg">${s.vcodes.map(v => `<button type="button" class="${d.v === v.code ? 'on' : ''}" data-v="${esc(v.code)}" data-tip="${esc(v.label)}" ${dis}>${esc(v.code)}</button>`).join('')}</div></div>
-      </div>
       <div class="f-grid g2a">
-        <label class="fld"><span>${U.ic('pin')} Adresse</span><input name="address" class="big up" value="${esc(d.address)}" maxlength="90" ${dis}></label>
-        <label class="fld"><span>Commune <b class="abbr-prev">${esc(U.abbr3(d.commune))}</b></span><input name="commune" list="communes-dl2" value="${esc(d.commune)}" maxlength="60" ${dis}></label>
+        <label class="fld"><span>${U.ic('pin')} Adresse</span><input name="address" class="big up" value="${esc(d.address)}" maxlength="90" ${dis} autofocus></label>
+        ${communeField(d.commune, dis, 'communes-dl2')}
       </div>
-      <datalist id="communes-dl2">${(s.communes || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="fld"><span>Nom</span><input name="name" class="big up" value="${esc(d.name)}" maxlength="60" ${dis}></label>
       <div class="fld"><span>Statut</span><div class="status-pick">${s.statuses.map(x => `<button type="button" class="stp ${d.status === x.code ? 'on' : ''}" data-st="${esc(x.code)}" style="--c:${x.color || 'var(--panel)'}" ${dis}><i></i>${esc(x.label)}</button>`).join('')}</div></div>
       <label class="fld"><span>Notes</span><textarea name="notes" rows="2" maxlength="800" ${dis}>${esc(d.notes || '')}</textarea></label>
     </form>`;
@@ -194,14 +215,15 @@
       onMount(el, m) {
         if (ro) return;
         const f = el.querySelector('form'); const sel = n => f.elements[n];
-        sel('commune').addEventListener('input', () => { el.querySelector('.abbr-prev').textContent = U.abbr3(sel('commune').value); });
+        bindCommune(el, f);
         el.querySelectorAll('[data-ty]').forEach(b => b.addEventListener('click', () => { d.type = b.dataset.ty; el.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); }));
-        el.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { d.v = b.dataset.v; el.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); }));
         el.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { d.status = b.dataset.st; el.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('on', x === b)); }));
         const save = async () => {
           d.techId = sel('techId').value; d.date = sel('date').value || d.date;
-          ['name', 'address', 'commune', 'notes'].forEach(k => { d[k] = String(sel(k).value || '').trim(); });
+          ['name', 'address', 'notes'].forEach(k => { d[k] = String(sel(k).value || '').trim(); });
           d.name = d.name.toUpperCase(); d.address = d.address.toUpperCase();
+          d.commune = readCommune(f); d.v = vFor(d.commune, d.v);
+          if (sel('communeSel').value === OTHER && !d.commune) { sel('commune').focus(); return UI.toast('Écrivez le nom du village', 'warn'); }
           if (!d.name && !d.address) return UI.toast('Indiquez un nom ou une adresse', 'warn');
           if (!editing) d.order = Store.decosOn(d.date, d.techId).length + 1;
           const t = Store.decoType(d.type);
@@ -308,7 +330,7 @@
     next.date = target.date; next.time = target.time;
     const slots = Cal.slotsFor(next.date, [next.time]);
     next.span = Math.max(1, Math.min(it.span || 1, slots.length - slots.indexOf(next.time)));
-    if (copy) { next.id = U.uid('i'); delete next.createdAt; delete next.createdBy; next.status = Store.db.settings.defaultStatus || 'planifie'; }
+    if (copy) { next.id = U.uid('i'); delete next.createdAt; delete next.createdBy; next.status = Store.db.settings.defaultStatus || 'planifie'; next.procable = false; }
     if (!copy && next.date === it.date && next.time === it.time && next.techIds.join() === it.techIds.join()) return;
     const conf = Forms.conflicts(next, copy ? null : id).filter(c => c.lvl !== 'bad' || !/férié/.test(c.txt));
     const duo = next.techIds.length > 1;
@@ -340,6 +362,7 @@
       can && { label: 'Dupliquer…', icon: 'copy', fn: () => Forms.item({ date: it.date, time: it.time, techIds: it.techIds.slice(), _copy: it }) },
       can && { sep: true },
       can && { label: it.urgent ? 'Retirer « urgente »' : 'Marquer URGENTE', icon: 'zap', fn: () => Actions.patchItem(id, { urgent: !it.urgent }, `${it.urgent ? 'Urgence retirée' : 'Marquée URGENTE'} : ${desc(it)}`) },
+      can && { label: 'Saisie dans Procable', swatch: Store.PROCABLE_COLOR, checked: !!it.procable, fn: () => Actions.patchItem(id, { procable: !it.procable }, `${it.procable ? 'Saisie Procable retirée' : 'Saisie dans Procable'} : ${desc(it)}`) },
       ...(can ? s.statuses.map(x => ({ label: x.label, swatch: x.color || 'var(--panel)', checked: it.status === x.code, fn: () => Actions.patchItem(id, { status: x.code }, `Statut « ${x.label} » : ${desc(it)}`) })) : []),
       { sep: true },
       (it.address || it.commune) && { label: 'Itinéraire (Google Maps)', icon: 'nav', fn: () => window.open(U.mapsUrl(it.address, it.commune), '_blank', 'noopener') },

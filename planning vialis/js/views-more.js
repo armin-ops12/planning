@@ -19,7 +19,7 @@
       const weekItems = Store.itemsBetween(mon, sun);
       const mine = me ? Store.itemsOn(today, me.id) : [];
       const todayAll = Store.itemsOn(today);
-      const urg = Store.db.interventions.filter(i => i.urgent && i.date >= today && i.status !== 'annule' && i.status !== 'valide').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 6);
+      const urg = Store.db.interventions.filter(i => i.urgent && i.date >= today && i.status !== 'annule' && i.status !== 'valide' && !i.procable).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 6);
       const hols = H.upcoming(today, 5);
       const abs = Store.db.blocks.filter(b => b.date >= mon && b.date <= sun).sort((a, b) => a.date.localeCompare(b.date));
       const memos = Store.db.memos.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -27,7 +27,7 @@
       const w = G.App.weather && G.App.weather[today];
       const hol = H.get(today);
       const maxDay = Math.max(1, ...wdays.map(d => Store.itemsOn(d).length));
-      const listItem = (i, showTech) => { const ty = Store.type(i.type); return `<div class="li-it ${i.urgent ? 'urgent' : ''} st-${i.status}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><b class="li-t">${U.tl(i.time)}</b><span class="tchip sm" style="--ty:${ty.color}">${esc(i.type)}</span><span class="li-n"><b>${esc(i.name)}</b><small>${esc(i.address)}${i.commune ? ' · ' + esc(i.commune) : ''}</small></span>${showTech ? `<span class="li-av">${i.techIds.map(t => avatar(Store.tech(t), 'xs')).join('')}</span>` : ''}${done(i) ? `<span class="li-ok">${U.ic('check')}</span>` : ''}</div>`; };
+      const listItem = (i, showTech) => { const ty = Store.type(i.type); return `<div class="li-it ${i.urgent ? 'urgent' : ''} ${i.procable ? 'procable' : ''} st-${i.status}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><b class="li-t">${U.tl(i.time)}</b><span class="tchip sm" style="--ty:${ty.color}">${esc(i.type)}</span><span class="li-n"><b>${esc(i.name)}</b><small>${esc(i.address)}${i.commune ? ' · ' + esc(i.commune) : ''}</small></span>${showTech ? `<span class="li-av">${i.techIds.map(t => avatar(Store.tech(t), 'xs')).join('')}</span>` : ''}${done(i) ? `<span class="li-ok">${U.ic('check')}</span>` : ''}</div>`; };
       const sortT = a => a.slice().sort((x, y) => U.tmin(x.time) - U.tmin(y.time));
       const hasDemo = Store.db.interventions.some(i => i.demo);
       return `<div class="view v-home">
@@ -45,7 +45,7 @@
           </div>
           <div class="hero-r">${w ? `<div class="wx-big"><span>${U.wmo(w.code)}</span><b>${Math.round(w.max)}°</b><small>${Math.round(w.min)}° · ${esc(Store.db.settings.weather.city || '')}</small></div>` : `<div class="cube3d"><div class="c-f f1">RAC</div><div class="c-f f2">REG</div><div class="c-f f3">TV</div><div class="c-f f4">AUT</div><div class="c-f f5">P3P</div><div class="c-f f6">REC</div></div>`}</div>
         </section>
-        ${hasDemo ? `<div class="demo-note">${U.ic('sparkle')}<span>Les rendez-vous de la <b>semaine 44 (26 oct. 2026)</b> reprennent les photos de l'ancien planning, à titre d'exemple.</span><button class="btn sm glass" data-action="goto-date" data-date="2026-10-26" data-view="planning">Voir la semaine 44</button>${Store.can('admin') ? '<button class="btn sm ghost" data-action="purge-demo">Effacer l\'exemple</button>' : ''}</div>` : ''}
+        ${hasDemo ? `<div class="demo-note">${U.ic('sparkle')}<span>Rendez-vous d'exemple : la <b>semaine 44</b> reprend les photos de l'ancien planning, la <b>semaine 50</b> est fictive (communes, urgences, saisie dans Procable).</span><button class="btn sm glass" data-action="goto-date" data-date="2026-10-26" data-view="planning">Voir la semaine 44</button><button class="btn sm glass" data-action="goto-date" data-date="2026-12-07" data-view="planning">Voir la semaine 50</button>${Store.can('admin') ? '<button class="btn sm ghost" data-action="purge-demo">Effacer l\'exemple</button>' : ''}</div>` : ''}
         <div class="tiles">
           <section class="tile t-today" data-tilt="4"><h3>${U.ic('clock')} ${me ? 'Ma journée' : "Aujourd'hui"}<button class="btn xs ghost" data-action="goto-date" data-date="${today}" data-view="jour">Vue jour ${U.ic('chev-r')}</button></h3>
             <div class="li">${(me ? sortT(mine) : sortT(todayAll)).slice(0, 9).map(i => listItem(i, !me)).join('') || `<div class="li-empty">${hol ? hol.icon + ' Jour férié' : 'Aucun rendez-vous aujourd\'hui'}</div>`}</div>
@@ -253,7 +253,7 @@
     if (document.querySelector('.m-search')) return;
     UI.modal({
       title: 'Rechercher', icon: 'search', cls: 'm-search',
-      body: `<div class="srch"><input class="inp big" placeholder="Nom, adresse, commune, téléphone, n° de dossier, « sem 12 », « 25/12 »…" autofocus><div class="srch-r"></div><div class="srch-h"><kbd>↑</kbd><kbd>↓</kbd> naviguer · <kbd>⏎</kbd> ouvrir · <kbd>Échap</kbd> fermer</div></div>`,
+      body: `<div class="srch"><input class="inp big" placeholder="Nom, adresse, commune, téléphone, n° de dossier, « sem 12 », « 25/12 »…" autofocus><div class="srch-r"></div><div class="srch-h"><kbd>↑</kbd><kbd>↓</kbd> naviguer · <kbd>⏎</kbd> ouvrir la fiche · <kbd>Échap</kbd> fermer</div></div>`,
       onMount(el, m) {
         const inp = el.querySelector('input'), box = el.querySelector('.srch-r');
         let res = [], sel = 0;
@@ -282,7 +282,13 @@
           }).join('') || (inp.value ? '<p class="muted pad">Aucun résultat</p>' : '<p class="muted pad">Tapez pour rechercher dans tout le planning (toutes les années).</p>');
           const on = box.querySelector('.sr.on'); if (on) on.scrollIntoView({ block: 'nearest' });
         };
-        const open = i => { const r = res[i]; if (!r) return; m.close(); if (r.cmd) return r.go(); const o = r.it || r.deco; G.App.go(G.App.view === 'jour' || G.App.view === 'edt' ? G.App.view : 'planning', o.date); setTimeout(() => G.App.flash(o.id, true), 50); };
+        // un résultat trouvé s'ouvre directement dans sa fiche (comme pour le modifier), le planning se place sur son jour derrière
+        const open = i => {
+          const r = res[i]; if (!r) return; m.close(); if (r.cmd) return r.go();
+          const o = r.it || r.deco;
+          G.App.go(G.App.view === 'jour' || G.App.view === 'edt' ? G.App.view : 'planning', o.date);
+          setTimeout(() => { G.App.flash(o.id, true); if (r.it) G.Forms.item({ id: o.id }); else G.Forms.deco({ id: o.id }); }, 50);
+        };
         inp.addEventListener('input', U.debounce(run, 90));
         inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { sel = Math.min(res.length - 1, sel + 1); draw(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); draw(); e.preventDefault(); } else if (e.key === 'Enter') { open(sel); e.preventDefault(); } });
         box.addEventListener('click', e => { const r = e.target.closest('.sr'); if (r) open(+r.dataset.i); });

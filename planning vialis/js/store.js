@@ -92,7 +92,20 @@
     Object.keys(seed.settings).forEach(k => { if (!(k in db.settings)) db.settings[k] = U.clone(seed.settings[k]); });
     db.technicians.forEach((t, i) => { if (t.order == null) t.order = i + 1; if (t.active == null) t.active = true; });
     db.interventions.forEach(it => { if (!Array.isArray(it.techIds)) it.techIds = it.techId ? [it.techId] : []; if (!it.span) it.span = 1; });
+    Store.migrateSettings(db.settings);
     return db;
+  };
+  /** Évolution v2 des paramètres (appliquée une seule fois, aussi faite par server.py) :
+   *  statuts réduits à « Réalisé » (jaune) puis « Planifié » (blanc) ; types déco abrégés en 2 lettres (DE, RE…). */
+  const OLD_DECO_SHORT = { DECO: ['DÉCO', 'DE'], AVISE: ['AVISÉ', 'AV'], FILTRE_M: ['FILT −', 'F−'], FILTRE_P: ['FILT +', 'F+'], IMPAYE: ['IMPAYÉ', 'IM'], RECO: ['RECO', 'RE'] };
+  Store.migrateSettings = s => {
+    if ((s.uiRev || 0) >= 2) return s;
+    const seedSt = G.PLAN_SEED.settings.statuses;
+    s.statuses = seedSt.map(d => Object.assign({}, d, (s.statuses || []).find(x => x.code === d.code) || {}));
+    if (!s.statuses.some(x => x.code === s.defaultStatus)) s.defaultStatus = 'planifie';
+    (s.decoTypes || []).forEach(t => { const o = OLD_DECO_SHORT[t.code]; if (o && (!t.short || t.short === o[0])) t.short = o[1]; });
+    s.uiRev = 2;
+    return s;
   };
   Store.loadLocal = async () => {
     let db = null;
@@ -389,8 +402,37 @@
   const S = () => Store.db.settings;
   Store.type = code => S().types.find(t => t.code === code) || { code: code || '?', label: code || 'Sans type', color: '#94a3b8' };
   Store.decoType = code => S().decoTypes.find(t => t.code === code) || { code, label: code || '—', short: code || '—', color: '#94a3b8' };
-  Store.status = code => S().statuses.find(s => s.code === code) || S().statuses[0];
+  // anciens statuts retirés de la liste : les rendez-vous qui les portent gardent leur apparence
+  const LEGACY_STATUS = { valide: { code: 'valide', label: 'Validé (ancien)', color: '#5ee08a' }, reporte: { code: 'reporte', label: 'À reporter (ancien)', color: '#fdba74' }, annule: { code: 'annule', label: 'Annulé (ancien)', color: '#cbd5e1' } };
+  Store.status = code => S().statuses.find(s => s.code === code) || LEGACY_STATUS[code] || S().statuses.find(s => s.code === (S().defaultStatus || 'planifie')) || S().statuses[0];
   Store.vcode = code => (S().vcodes || []).find(v => v.code === code) || { code: code || '', label: code || '' };
+
+  /* ---------------------------------------------------------------- communes : lettre « V » (ville) */
+  Store.mainCommunes = () => (S().mainCommunes || []).filter(c => c && c.name);
+  /** commune principale (menu déroulant) correspondant à un nom saisi, ex. « Horbourg-Wihr » → Horbourg */
+  Store.mainCommune = name => {
+    const n = U.norm(name).replace(/[^a-z]/g, ''); if (!n) return null;
+    return Store.mainCommunes().find(c => { const m = U.norm(c.name).replace(/[^a-z]/g, ''); return n === m || n.startsWith(m); }) || null;
+  };
+  Store.communeLetter = c => String(c.letter || U.abbr3(c.name).charAt(0) || '').toUpperCase();
+  Store.mainByLetter = v => Store.mainCommunes().find(c => Store.communeLetter(c) === String(v || '').toUpperCase()) || null;
+  /** ce qu'affiche une ligne du planning : la lettre V (communes principales) OU les 3 lettres (autres villages), jamais les deux */
+  Store.cityTag = o => {
+    const c = String(o.commune || '').trim();
+    if (!c) return { v: o.v || '', ab: '' };
+    const m = Store.mainCommune(c);
+    return m ? { v: Store.communeLetter(m), ab: '' } : { v: '', ab: U.abbr3(c) };
+  };
+
+  /* ---------------------------------------------------------------- couleur de fond d'un rendez-vous */
+  Store.PROCABLE_COLOR = '#22c55e';
+  Store.URGENT_COLOR = '#dc2626';
+  /** Saisie dans Procable (vert) > Urgente non réalisée (rouge) > couleur du statut (jaune / blanc) */
+  Store.itemFill = it => {
+    const st = Store.status(it.status);
+    const bg = it.procable ? Store.PROCABLE_COLOR : (it.urgent && it.status !== 'realise' && it.status !== 'valide' && it.status !== 'annule') ? Store.URGENT_COLOR : st.color;
+    return { bg: bg || '', ink: bg ? U.ink(bg) : '', urgFill: bg === Store.URGENT_COLOR };
+  };
   Store.techName = id => { const t = Store.tech(id); return t ? t.name : '?'; };
   Store.itemLabel = it => `${it.type || ''} ${it.name || it.address || ''}`.trim();
 

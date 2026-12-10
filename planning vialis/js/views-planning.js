@@ -28,29 +28,28 @@
   /* ---------------------------------------------------------------- rendu d'un élément planifié */
   function itemHtml(it, o, ev) {
     const canEdit = Store.can('edit');
-    const ty = Store.type(it.type), st = Store.status(it.status);
+    const ty = Store.type(it.type), fill = Store.itemFill(it);
     const partners = it.techIds.filter(t => t !== o.techId).map(Store.tech).filter(Boolean);
     const duo = it.techIds.length > 1;
-    const ab = U.abbr3(it.commune);
+    const city = Store.cityTag(it), ab = city.ab;
     const span = ev.e - ev.s;
-    const cls = ['it', 'st-' + it.status, it.urgent ? 'urgent' : '', duo ? 'duo' : '', span > 1 ? 'multi' : 's1', G.App.isFlash(it.id) ? 'flash' : ''].join(' ');
-    const style = `${Cal.posVars(o.slots, ev.s, span)};--l:${ev.lane};--ln:${ev.lanes};--sc:${st.color || 'var(--cell)'};--si:${st.color ? U.ink(st.color) : 'var(--text)'};--ty:${ty.color}`;
+    const cls = ['it', 'st-' + it.status, it.urgent ? 'urgent' : '', fill.urgFill ? 'urg-fill' : '', it.procable ? 'procable' : '', duo ? 'duo' : '', span > 1 ? 'multi' : 's1', G.App.isFlash(it.id) ? 'flash' : ''].join(' ');
+    const style = `${Cal.posVars(o.slots, ev.s, span)};--l:${ev.lane};--ln:${ev.lanes};--sc:${fill.bg || 'var(--cell)'};--si:${fill.ink || 'var(--text)'};--ty:${ty.color}`;
     const attrs = `data-id="${it.id}" data-kind="it" data-ty="${esc(it.type)}" data-hc="${it.id}" data-action="open-item" ${canEdit ? `data-drag="it" data-src-tech="${o.techId || ''}"` : ''}`;
-    const urg = it.urgent ? `<i class="urg-ic">${U.ic('zap')}</i>` : '';
     const duoB = duo ? `<span class="duo-b" data-tip="Duo avec ${esc(partners.map(p => p.name).join(', '))}">${partners.map(p => `<i style="--c:${p.color}">${esc(U.initials(p.name))}</i>`).join('')}</span>` : '';
     const rs = canEdit ? '<span class="rs" data-resize></span>' : '';
     const end = Cal.endTime(o.slots, ev.s, span);
     let inner;
     if (o.variant === 'plan') {
-      inner = `<span class="c-v">${esc(it.v || '')}</span><span class="c-n">${urg}${duoB}<span class="n-t">${esc(it.name)}</span></span><span class="c-a"><span class="a-t">${esc(it.address)}</span>${ab ? `<em class="cm" data-tip="${esc(it.commune)}">${ab}</em>` : ''}</span><span class="c-t"><b>${esc(it.type)}</b></span>`;
+      inner = `<span class="c-v">${esc(city.v)}</span><span class="c-n">${duoB}<span class="n-t">${esc(it.name)}</span></span><span class="c-a"><span class="a-t">${esc(it.address)}</span>${ab ? `<em class="cm" data-tip="${esc(it.commune)}">${ab}</em>` : ''}</span><span class="c-t"><b>${esc(it.type)}</b></span>`;
     } else if (o.variant === 'day') {
-      inner = `<div class="d-top">${typeChip(it.type)}<span class="d-v">${esc(it.v || '')}</span><span class="d-time">${U.tl(it.time)}–${U.tl(end)}</span>${urg}</div>
+      inner = `<div class="d-top">${typeChip(it.type)}<span class="d-v">${esc(city.v)}</span><span class="d-time">${U.tl(it.time)}–${U.tl(end)}</span></div>
         <div class="d-name">${esc(it.name)}</div>
         <div class="d-addr">${U.ic('pin')}<span>${esc(it.address)}</span>${ab ? `<em class="cm">${ab}</em>` : ''}</div>
         ${duo ? `<div class="d-duo">${U.ic('users')} avec ${esc(partners.map(p => p.name).join(', '))}</div>` : ''}
         ${it.notes && span > 1 ? `<div class="d-notes">${esc(it.notes)}</div>` : ''}`;
     } else {
-      inner = `<div class="e-time">${U.tl(it.time)} – ${U.tl(end)}${urg}</div>
+      inner = `<div class="e-time">${U.tl(it.time)} – ${U.tl(end)}</div>
         <div class="e-name">${esc(it.name || it.address)}</div>
         <div class="e-addr">${esc(it.address)}${it.commune ? ' · ' + esc(it.commune) : ''}</div>
         <div class="e-foot">${typeChip(it.type, true)}<span class="e-lbl">${esc(ty.label)}</span>${duo ? `<span class="e-duo">${U.ic('users')}${partners.map(p => esc(p.name)).join(', ')}</span>` : ''}</div>`;
@@ -97,9 +96,9 @@
 
   function decoRow(d) {
     const canEdit = Store.can('edit');
-    const t = Store.decoType(d.type), st = Store.status(d.status), ab = U.abbr3(d.commune);
+    const t = Store.decoType(d.type), st = Store.status(d.status), city = Store.cityTag(d);
     return `<div class="deco-row st-${d.status} ${G.App.isFlash(d.id) ? 'flash' : ''}" data-id="${d.id}" data-kind="deco" data-hc="${d.id}" data-action="open-deco" ${canEdit ? 'data-drag="deco"' : ''} style="--sc:${st.color || 'var(--cell)'};--si:${st.color ? U.ink(st.color) : 'var(--text)'};--ty:${t.color}">
-      <span class="c-v">${esc(d.v || '')}</span><span class="c-n"><span class="n-t">${esc(d.name)}</span></span><span class="c-a"><span class="a-t">${esc(d.address)}</span>${ab ? `<em class="cm" data-tip="${esc(d.commune)}">${ab}</em>` : ''}</span><span class="c-t"><b>${esc(t.short || t.code)}</b></span></div>`;
+      <span class="c-v">${esc(city.v)}</span><span class="c-a"><span class="a-t">${esc(d.address || d.name)}</span></span><span class="c-n"><span class="n-t">${d.address ? esc(d.name) : ''}</span></span><span class="c-t"><b>${esc(t.short || t.code)}</b></span></div>`;
   }
   Views.decoRow = decoRow;
 
@@ -145,7 +144,7 @@
         <button class="btn icon sm ghost" data-action="edt-of" data-tech="${t.id}" data-tip="Emploi du temps de ${esc(t.name)}">${U.ic('edt')}</button>
       </header>
       <div class="tgrid">
-        <div class="thead"><div></div><div class="th-main"><span class="h-h">Heure</span><span class="h-v">V</span><span class="h-n">Nom/S</span><span class="h-a">Adresse</span><span class="h-t">Type</span></div>${showDeco ? '<div class="th-deco"><span class="h-v">V</span><span class="h-n">Nom</span><span class="h-a">Adresse/S</span><span class="h-t">Type</span></div>' : ''}</div>
+        <div class="thead"><div></div><div class="th-main"><span class="h-h">Heure</span><span class="h-v">V</span><span class="h-n">Nom/S</span><span class="h-a">Adresse</span><span class="h-t">Type</span></div>${showDeco ? '<div class="th-deco"><span class="h-v">V</span><span class="h-a">Adresse/S</span><span class="h-n">Nom</span><span class="h-t">Type</span></div>' : ''}</div>
         ${rows}
       </div>
     </section>`;
@@ -226,7 +225,7 @@
       const list = days.map(d => {
         const h = H.get(d); const items = Store.itemsOn(d, t.id).slice().sort((a, b) => U.tmin(a.time) - U.tmin(b.time)); const bl = Store.blocksOn(d, t.id);
         return `<div class="ag-day ${d === U.today() ? 'today' : ''}"><div class="ag-dh"><b>${U.dayLong(d)} ${U.dm(d)}</b>${h ? `<span class="pill hol">${h.icon} ${esc(h.name)}</span>` : ''}${bl.map(b => `<span class="pill abs">${U.ic('ban')} ${esc(b.reason)}</span>`).join('')}</div>
-          ${items.map(i => { const ty = Store.type(i.type); const sl = Cal.slotsFor(d, [i.time]); const ix = sl.indexOf(i.time); return `<div class="ag-it ${i.urgent ? 'urgent' : ''}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><div class="ag-t"><b>${U.tl(i.time)}</b><small>${U.tl(Cal.endTime(sl, ix, i.span || 1))}</small></div><div class="ag-b"><b>${esc(i.name)}</b><span>${esc(i.address)}${i.commune ? ', ' + esc(i.commune) : ''}</span><small>${esc(ty.label)}${i.techIds.length > 1 ? ' · duo' : ''}</small></div>${(i.address || i.commune) ? `<a class="btn icon sm" href="${U.mapsUrl(i.address, i.commune)}" target="_blank" rel="noopener" data-tip="Itinéraire">${U.ic('nav')}</a>` : ''}</div>`; }).join('') || '<div class="ag-none">Aucun rendez-vous</div>'}</div>`;
+          ${items.map(i => { const ty = Store.type(i.type); const sl = Cal.slotsFor(d, [i.time]); const ix = sl.indexOf(i.time); return `<div class="ag-it ${i.urgent ? 'urgent' : ''} ${i.procable ? 'procable' : ''}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><div class="ag-t"><b>${U.tl(i.time)}</b><small>${U.tl(Cal.endTime(sl, ix, i.span || 1))}</small></div><div class="ag-b"><b>${esc(i.name)}</b><span>${esc(i.address)}${i.commune ? ', ' + esc(i.commune) : ''}</span><small>${esc(ty.label)}${i.techIds.length > 1 ? ' · duo' : ''}${i.procable ? ' · <b class="pro-t">saisi dans Procable</b>' : ''}</small></div>${(i.address || i.commune) ? `<a class="btn icon sm" href="${U.mapsUrl(i.address, i.commune)}" target="_blank" rel="noopener" data-tip="Itinéraire">${U.ic('nav')}</a>` : ''}</div>`; }).join('') || '<div class="ag-none">Aucun rendez-vous</div>'}</div>`;
       }).join('');
       return `<div class="view vw-edt" style="--tc:${t.color}">
         <aside class="edt-side">
@@ -255,14 +254,14 @@
         <p><span class="st-dot" style="--c:${st.color || 'var(--line)'}"></span>${esc(st.label)}</p>${d.notes ? `<p class="hc-n">${esc(d.notes)}</p>` : ''}</div>`;
     }
     const it = Store.db.interventions.find(x => x.id === id); if (!it) return '';
-    const ty = Store.type(it.type), st = Store.status(it.status), v = Store.vcode(it.v);
+    const ty = Store.type(it.type), st = Store.status(it.status);
     const slots = Cal.slotsFor(it.date, [it.time]); const ix = slots.indexOf(it.time);
-    return `<div class="hc-h" style="--ty:${ty.color}"><span class="tchip" style="--ty:${ty.color}">${esc(ty.code)}</span><b>${esc(ty.label)}</b>${it.urgent ? `<span class="pill urg">${U.ic('zap')} URGENTE</span>` : ''}</div>
+    return `<div class="hc-h" style="--ty:${ty.color}"><span class="tchip" style="--ty:${ty.color}">${esc(ty.code)}</span><b>${esc(ty.label)}</b>${it.urgent ? `<span class="pill urg">${U.ic('zap')} URGENTE</span>` : ''}${it.procable ? `<span class="pill pro">${U.ic('check')} Procable</span>` : ''}</div>
       <div class="hc-b"><h4>${esc(it.name || '—')}</h4>
       <p>${U.ic('pin')} ${esc(it.address || '—')}${it.commune ? ', <b>' + esc(it.commune) + '</b>' : ''}</p>
       <p>${U.ic('clock')} ${U.dayLong(it.date)} ${U.dm(it.date)} · ${U.tl(it.time)} – ${U.tl(Cal.endTime(slots, ix, it.span || 1))}</p>
       <p class="hc-techs">${it.techIds.map(tid => { const t = Store.tech(tid); return t ? `<span class="hc-t" style="--c:${t.color}">${avatar(t, 'sm')}${esc(t.name)}</span>` : ''; }).join('')}${it.techIds.length > 1 ? '<span class="pill duo-p">duo</span>' : ''}</p>
-      <p><span class="st-dot" style="--c:${st.color || 'var(--line)'}"></span>${esc(st.label)} · <span class="muted">${esc(v.label || v.code)}</span></p>
+      <p><span class="st-dot" style="--c:${st.color || 'var(--line)'}"></span>${esc(st.label)}${it.procable ? ` · <span class="st-dot" style="--c:${Store.PROCABLE_COLOR}"></span>Saisie dans Procable` : ''}</p>
       ${it.phone ? `<p>${U.ic('phone')} ${esc(it.phone)}</p>` : ''}${it.ref ? `<p>${U.ic('tag')} ${esc(it.ref)}</p>` : ''}
       ${it.notes ? `<p class="hc-n">${esc(it.notes)}</p>` : ''}
       <p class="hc-meta">${it.updatedBy ? `Modifié par ${esc(it.updatedBy)} ${U.timeAgo(it.updatedAt)}` : ''}</p></div>`;

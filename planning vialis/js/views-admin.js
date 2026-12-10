@@ -190,11 +190,11 @@
   /* ---------------------------------------------------------------- statuts & codes */
   function tabStatus() {
     const s = Store.db.settings;
-    return `<div class="ad-head"><div><h3>Statuts</h3><p class="muted">Couleur de fond de la ligne sur le planning (le jaune de l'ancien planning = « Réalisé »). Laissez la couleur blanche pour « aucun fond ».</p></div></div>
+    return `<div class="ad-head"><div><h3>Statuts</h3><p class="muted">Couleur de fond de la ligne sur le planning : « Réalisé » en jaune, « Planifié » en blanc (laissez la couleur blanche pour « aucun fond »). La case « Saisie dans Procable » de la fiche met le rendez-vous en vert.</p></div></div>
       ${rowsEditor('statuses', s.statuses.map(x => Object.assign({}, x, { color: x.color || '#ffffff', _lock: true })), [{ k: 'code', label: 'Code interne', w: '120px', lock: true, max: 20 }, { k: 'label', label: 'Libellé' }, { k: 'color', label: 'Fond', type: 'color' }], 'Ajouter un statut')}
       <label class="fld inline"><span>Statut par défaut d'un nouveau rendez-vous</span><select class="sel" name="defaultStatus">${s.statuses.map(x => `<option value="${x.code}" ${s.defaultStatus === x.code ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
-      <div class="ad-head sub"><div><h3>Codes « V »</h3><p class="muted">Lettre de la colonne V (C, H, F, I, S, T…). Indiquez leur signification exacte, elle s'affiche au survol.</p></div></div>
-      ${rowsEditor('vcodes', s.vcodes, [{ k: 'code', label: 'Lettre', w: '70px', max: 2 }, { k: 'label', label: 'Signification' }], 'Ajouter un code')}
+      <div class="ad-head sub"><div><h3>Communes du menu déroulant</h3><p class="muted">Proposées dans la fiche d'une intervention. Leur lettre s'affiche dans la colonne V du planning (C = Colmar…). Les autres villages, écrits à la main, s'affichent en 3 lettres.</p></div></div>
+      ${rowsEditor('mainCommunes', Store.mainCommunes(), [{ k: 'name', label: 'Commune', max: 60 }, { k: 'letter', label: 'Lettre V', w: '90px', max: 2 }], 'Ajouter une commune')}
       <div class="ad-head sub"><div><h3>Équipes & motifs d'absence</h3></div></div>
       <div class="f-grid g2"><label class="fld"><span>Équipes / pôles (une par ligne)</span><textarea class="inp" name="teams" rows="5">${esc(s.teams.join('\n'))}</textarea></label>
       <label class="fld"><span>Motifs de blocage (un par ligne)</span><textarea class="inp" name="blockReasons" rows="5">${esc(s.blockReasons.join('\n'))}</textarea></label></div>
@@ -202,10 +202,10 @@
   }
   Views.saveStatus = async el => {
     const statuses = readRows(el, 'statuses').filter(r => r.label).map(r => ({ code: r.code || U.norm(r.label).replace(/[^a-z0-9]/g, '_'), label: r.label, color: /^#fff(fff)?$/i.test(r.color) ? '' : r.color }));
-    const vcodes = readRows(el, 'vcodes').filter(r => r.code).map(r => ({ code: r.code.toUpperCase(), label: r.label || r.code.toUpperCase() }));
+    const mainCommunes = readRows(el, 'mainCommunes').filter(r => r.name).map(r => ({ name: r.name, letter: (r.letter || U.abbr3(r.name).charAt(0)).toUpperCase() }));
     const lines = n => el.querySelector(`[name="${n}"]`).value.split('\n').map(x => x.trim()).filter(Boolean);
-    if (!statuses.length || !vcodes.length) return UI.toast('Listes incomplètes', 'warn');
-    await saveSettings({ statuses, vcodes, defaultStatus: el.querySelector('[name="defaultStatus"]').value, teams: lines('teams').map(x => x.toUpperCase()), blockReasons: lines('blockReasons') }, 'Statuts et codes modifiés');
+    if (!statuses.length || !mainCommunes.length) return UI.toast('Listes incomplètes', 'warn');
+    await saveSettings({ statuses, mainCommunes, defaultStatus: el.querySelector('[name="defaultStatus"]').value, teams: lines('teams').map(x => x.toUpperCase()), blockReasons: lines('blockReasons') }, 'Statuts et codes modifiés');
   };
 
   /* ---------------------------------------------------------------- créneaux & jours */
@@ -259,7 +259,7 @@
         <button class="btn primary" data-action="backup">${U.ic('download')} Télécharger une sauvegarde (.json)</button>
         <label class="btn ghost">${U.ic('upload')} Restaurer une sauvegarde<input type="file" accept=".json,application/json" data-change="restore" hidden></label>
         <button class="btn ghost" data-action="export-csv" data-range="all">${U.ic('download')} Exporter tout en CSV (Excel)</button>
-        ${db.interventions.some(i => i.demo) ? `<button class="btn ghost" data-action="purge-demo">${U.ic('trash')} Effacer les données d'exemple (semaine 44)</button>` : ''}
+        ${db.interventions.some(i => i.demo) ? `<button class="btn ghost" data-action="purge-demo">${U.ic('trash')} Effacer les données d'exemple (semaines 44 et 50)</button>` : ''}
       </div>
       <div class="ad-head sub"><div><h3>Options générales</h3></div></div>
       <div class="f-grid g2">
@@ -269,7 +269,7 @@
       <label class="chk"><input type="checkbox" name="showProfiles" ${s.showProfiles !== false ? 'checked' : ''}><span>Afficher les profils sur l'écran de connexion</span></label>
       <label class="chk"><input type="checkbox" name="wx" ${s.weather.enabled ? 'checked' : ''}><span>Afficher la météo (Open-Meteo, gratuit, sans compte)</span></label>
       <div class="f-grid g3"><label class="fld"><span>Ville</span><input class="inp" name="city" value="${esc(s.weather.city || '')}"></label><label class="fld"><span>Latitude</span><input class="inp" name="lat" value="${s.weather.lat}"></label><label class="fld"><span>Longitude</span><input class="inp" name="lon" value="${s.weather.lon}"></label></div>
-      <label class="fld"><span>Communes proposées (une par ligne) — affichées en 3 lettres sur le planning</span><textarea class="inp" name="communes" rows="6">${esc((s.communes || []).join('\n'))}</textarea></label>
+      <label class="fld"><span>Autres villages proposés en saisie libre (un par ligne) — affichés en 3 lettres sur le planning. Les communes du menu déroulant se règlent dans « Statuts & codes ».</span><textarea class="inp" name="communes" rows="6">${esc((s.communes || []).join('\n'))}</textarea></label>
       <div class="ad-save"><button class="btn primary" data-action="save-options">${U.ic('check')} Enregistrer les options</button></div>
       <div class="ad-head sub"><div><h3>Purge</h3><p class="muted">Supprime définitivement les interventions, déco/reco et absences antérieures à une date (faites une sauvegarde avant).</p></div></div>
       <div class="inline-form"><input class="inp" type="date" name="purgeBefore" value="${(+U.today().slice(0, 4) - 3)}-01-01"><button class="btn danger ghost" data-action="purge-before">${U.ic('trash')} Purger avant cette date</button></div>`;
