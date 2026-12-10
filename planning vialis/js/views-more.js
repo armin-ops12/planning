@@ -58,7 +58,7 @@
           <section class="tile t-hol" data-tilt="4"><h3>${U.ic('star')} Prochains jours fériés</h3>
             <div class="hol-list">${hols.map(h => { const n = U.diffDays(today, h.date); return `<div class="hl" data-action="goto-date" data-date="${h.date}" data-view="planning"><span class="hl-ic">${h.icon}</span><span><b>${esc(h.name)}</b><small>${U.cap(U.fmtLong(h.date))}</small></span><em>${n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : 'J-' + n}</em></div>`; }).join('')}</div></section>
           <section class="tile t-abs" data-tilt="4"><h3>${U.ic('ban')} Absences de la semaine</h3>
-            <div class="li">${abs.map(b => { const t = Store.tech(b.techId); return `<div class="li-it abs" data-action="open-block" data-id="${b.id}">${avatar(t, 'xs')}<span class="li-n"><b>${esc(t ? t.name : '?')}</b><small>${U.dayLong(b.date)} ${U.dm(b.date)} · ${{ day: 'journée', am: 'matin', pm: 'après-midi' }[b.period]}</small></span><span class="pill abs">${esc(b.reason)}</span></div>`; }).join('') || '<div class="li-empty ok">' + U.ic('check') + ' Toute l\'équipe est disponible</div>'}</div></section>
+            <div class="li">${abs.map(b => { const t = Store.tech(b.techId); return `<div class="li-it abs" data-action="open-block" data-id="${b.id}">${avatar(t, 'xs')}<span class="li-n"><b>${esc(t ? t.name : '?')}</b><small>${U.dayLong(b.date)} ${U.dm(b.date)} · ${esc(Store.blockLabel(b))}</small></span><span class="pill abs">${esc(b.reason)}</span></div>`; }).join('') || '<div class="li-empty ok">' + U.ic('check') + ' Toute l\'équipe est disponible</div>'}</div></section>
           <section class="tile t-memo"><h3>${U.ic('note')} Mémo d'équipe${canEdit ? `<button class="btn xs ghost" data-action="memo-new">${U.ic('plus')} Ajouter</button>` : ''}</h3>
             <div class="memos">${memos.map(m => `<div class="memo ${m.pinned ? 'pinned' : ''}" style="--mc:${m.color || '#fde68a'}"><p>${esc(m.text).replace(/\n/g, '<br>')}</p><small>${esc(m.author || '')} · ${U.timeAgo(m.createdAt)}</small>${canEdit ? `<button class="m-del" data-action="memo-del" data-id="${m.id}" data-tip="Retirer">${U.ic('x')}</button>` : ''}</div>`).join('') || '<div class="li-empty">Aucun mémo</div>'}</div></section>
           <section class="tile t-links" data-tilt="4"><h3>${U.ic('sparkle')} Accès rapides</h3>
@@ -153,7 +153,8 @@
       let blocks = Store.db.blocks.filter(x => x.date >= a && x.date <= b);
       if (tf) blocks = blocks.filter(x => x.techId === tf);
       const n = items.length, nd = items.filter(done).length;
-      const absDays = blocks.reduce((t, x) => t + (x.period === 'day' ? 1 : 0.5), 0);
+      // durée précise : part de la journée (nombre de créneaux bloqués / créneaux du jour)
+      const absDays = Math.round(blocks.reduce((t, x) => t + (x.period === 'day' ? 1 : x.period === 'slots' ? Math.min(1, (x.span || 1) / Math.max(1, Cal.slotsFor(x.date).length)) : 0.5), 0) * 10) / 10;
       // par type
       const byType = s.types.map(t => ({ label: t.label === t.code ? t.code : `${t.code} — ${t.label}`, v: items.filter(i => i.type === t.code).length, chip: `<span class="sw" style="--ty:${t.color}"></span>` }));
       const other = items.filter(i => !s.types.some(t => t.code === i.type)).length;

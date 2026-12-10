@@ -80,6 +80,9 @@
     const roles = { admin: ['Administrateur', 'Tout gérer : planning, comptes, paramètres'], planif: ['Planificateur', 'Créer, modifier, déplacer, supprimer des interventions'], tech: ['Technicien (lecture seule)', 'Consulter le planning et son emploi du temps, sans rien modifier'] };
     return `<div class="ad-head"><div><h3>Comptes & accès</h3><p class="muted">${Store.mode === 'server' ? 'Mode serveur partagé : chaque personne se connecte avec son compte, les droits sont vérifiés par le serveur.' : 'Mode local (ce poste uniquement) : lancez le serveur pour partager le planning entre plusieurs postes.'}</p></div><button class="btn primary" data-action="user-new">${U.ic('plus')} Créer un compte</button></div>
       <div class="roles">${Object.entries(roles).map(([k, v]) => `<div class="role r-${k}"><b>${v[0]}</b><small>${v[1]}</small></div>`).join('')}</div>
+      <div class="presta-scope"><label class="fld inline"><span>${U.ic('lock')} Les comptes en lecture seule (prestataires) voient</span><select class="sel" name="prestaScope">${[['prestataires', 'le planning des prestataires uniquement'], ['soi', 'uniquement leur propre planning'], ['tous', 'tout le planning']].map(([k, l]) => `<option value="${k}" ${(Store.db.settings.prestaScope || 'prestataires') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <button class="btn sm primary" data-action="save-presta">${U.ic('check')} Enregistrer</button>
+        <small class="muted">Prestataires actuels : ${esc(Store.techs().filter(t => t.external).map(t => t.name).join(', ') || 'aucun')} (case « Prestataire » dans Techniciens).${Store.mode === 'server' ? ' Le serveur ne leur envoie que ces plannings.' : ''}</small></div>
       <div class="ad-list">${Store.db.users.map(u => { const t = Store.tech(u.techId); return `<div class="ad-row ${u.disabled ? 'muted-row' : ''}">
         <span class="av lg" style="--c:${u.color || '#64748b'}">${esc(U.initials(u.name))}</span>
         <div class="ad-main"><b>${esc(u.name)} ${u.id === Store.user.id ? '<span class="pill">vous</span>' : ''}</b><small>identifiant : <code>${esc(u.username)}</code>${t ? ' · technicien ' + esc(t.name) : ''}</small></div>
@@ -89,6 +92,7 @@
         <button class="btn sm ghost" data-action="user-pass" data-id="${u.id}">${U.ic('key')} Mot de passe</button>
       </div>`; }).join('')}</div>`;
   }
+  Views.savePresta = el => saveSettings({ prestaScope: el.querySelector('[name="prestaScope"]').value }, 'Visibilité des prestataires modifiée');
   Views.userForm = id => {
     const u = id ? Store.db.users.find(x => x.id === id) : null;
     const d = u ? U.clone(u) : { name: '', username: '', role: 'planif', techId: '', color: PALETTE[Store.db.users.length % PALETTE.length] };
@@ -217,7 +221,12 @@
       <label class="fld inline"><span>Durée d'un créneau (minutes)</span><input class="inp" type="number" name="slotMinutes" min="15" max="240" step="5" value="${s.slotMinutes || 60}" style="width:110px"></label>
       <div class="ad-head sub"><div><h3>Jours travaillés</h3><p class="muted">Par défaut, le vendredi ne compte que la matinée, comme sur l'ancien planning.</p></div></div>
       <div class="days-edit">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="de"><b>${U.cap(U.JOURS[d])}</b><select class="sel" name="day-${d}">${modes.map(([k, l]) => `<option value="${k}" ${(s.dayConfig[d] || 'off') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}</div>
-      <div class="ad-save"><button class="btn primary" data-action="save-slots">${U.ic('check')} Enregistrer</button></div>`;
+      <div class="ad-save"><button class="btn primary" data-action="save-slots">${U.ic('check')} Enregistrer</button></div>
+      <div class="ad-head sub"><div><h3>Créneaux spéciaux</h3><p class="muted">Lignes en plus pour certains techniciens seulement (tôt le matin, entre midi et deux, en soirée…). On peut aussi les ajouter depuis le planning avec le bouton « Créneau » sous le jour.</p></div><button class="btn sm primary" data-action="xslot-new">${U.ic('plus')} Ajouter</button></div>
+      <div class="ad-list">${(Store.db.extraSlots || []).slice().sort((a, b) => (b.from || '').localeCompare(a.from || '') || U.tmin(a.time) - U.tmin(b.time)).map(x => `<div class="ad-row ${x.until && x.until < U.today() ? 'muted-row' : ''}">
+        <span class="xs-time">${U.tl(x.time)}</span>
+        <div class="ad-main"><b>${esc(x.techIds.map(Store.techName).join(', '))}${x.label ? ` <span class="pill">${esc(x.label)}</span>` : ''}</b><small>${x.until === x.from ? 'le ' + U.dmy(x.from) : `du ${U.dmy(x.from)} ${x.until ? 'au ' + U.dmy(x.until) : '— sans fin'}`}</small></div>
+        <button class="btn sm ghost" data-action="open-xslot" data-id="${x.id}">${U.ic('edit')} Modifier</button></div>`).join('') || '<p class="muted pad">Aucun créneau spécial pour le moment.</p>'}</div>`;
   }
   Views.slotsBind = el => {
     const box = el.querySelector('.slot-edit'); if (!box) return;

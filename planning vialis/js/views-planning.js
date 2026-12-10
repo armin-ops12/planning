@@ -57,7 +57,7 @@
     return `<div class="${cls} v-${o.variant}" ${attrs} style="${style}">${inner}${rs}</div>`;
   }
   function blockHtml(b, o, ev) {
-    const per = { day: 'Journée', am: 'Matin', pm: 'Après-midi' }[b.period] || '';
+    const per = U.cap(Store.blockLabel(b));
     const style = `${Cal.posVars(o.slots, ev.s, ev.e - ev.s)};--l:${ev.lane};--ln:${ev.lanes}`;
     const inner = o.variant === 'plan'
       ? `<span class="c-v">${U.ic('ban')}</span><span class="c-n"><span class="n-t">ABSENT</span></span><span class="c-a"><span class="a-t">${esc(b.reason)}${b.note ? ' · ' + esc(b.note) : ''}</span></span><span class="c-t"><b>ABS</b></span>`
@@ -74,7 +74,7 @@
     const canEdit = Store.can('edit');
     const evts = [];
     o.items.forEach(it => { const i = o.slots.indexOf(it.time); if (i < 0) return; evts.push({ k: 'it', it, s: i, e: i + Math.max(1, Math.min(it.span || 1, o.slots.length - i)) }); });
-    o.blocks.forEach(b => { const r = Cal.periodRange(o.slots, b.period); if (r) evts.push({ k: 'blk', b, s: r[0], e: r[0] + r[1] }); });
+    o.blocks.forEach(b => { const r = Cal.blockRange(o.slots, b); if (r) evts.push({ k: 'blk', b, s: r[0], e: r[0] + r[1] }); });
     if (o.hol) evts.push({ k: 'hol', s: 0, e: o.slots.length });
     layoutLanes(evts);
     const pm = Cal.pmIndex(o.slots);
@@ -82,7 +82,7 @@
     o.slots.forEach((t, i) => {
       const off = o.off && o.off.has(t);
       const ok = canEdit && !o.hol && !off;
-      h += `<div class="slot ${i === pm && pm > 0 ? 'pm1' : ''} ${off ? 'off' : ''} ${ok ? 'can' : ''}" data-drop="slot" data-tech="${o.techId}" data-date="${o.date}" data-time="${t}"${o.hol ? ' data-hol="1"' : ''}${off ? ' data-off="1"' : ''}${ok ? ' data-action="new-at"' : ''}>${o.variant !== 'plan' ? `<span class="sl-t">${U.tl(t)}</span>` : ''}</div>`;
+      h += `<div class="slot ${i === pm && pm > 0 ? 'pm1' : ''} ${off ? 'off' : ''} ${ok ? 'can' : ''} ${o.special && o.special.has(t) && !off ? 'xs' : ''}" data-drop="slot" data-tech="${o.techId}" data-date="${o.date}" data-time="${t}"${o.hol ? ' data-hol="1"' : ''}${off ? ' data-off="1"' : ''}${ok ? ' data-action="new-at"' : ''}>${o.variant !== 'plan' ? `<span class="sl-t">${U.tl(t)}</span>` : ''}</div>`;
     });
     evts.forEach(ev => { h += ev.k === 'it' ? itemHtml(ev.it, o, ev) : ev.k === 'blk' ? blockHtml(ev.b, o, ev) : holHtml(o.hol, o, ev); });
     if (o.date === U.today()) {
@@ -92,7 +92,10 @@
     }
     return h + '</div>';
   };
-  Views.timesCol = slots => { const pm = Cal.pmIndex(slots); return `<div class="times">${slots.map((t, i) => `<div class="tl ${i === pm && pm > 0 ? 'pm1' : ''}">${U.tl(t)}</div>`).join('')}</div>`; };
+  /** colonne des heures ; special = Map heure → créneau spécial (cliquable pour le modifier) */
+  Views.timesCol = (slots, special) => { const pm = Cal.pmIndex(slots); return `<div class="times">${slots.map((t, i) => { const x = special && special.get(t); return `<div class="tl ${i === pm && pm > 0 ? 'pm1' : ''} ${x ? 'xs' : ''}"${x ? ` data-action="open-xslot" data-id="${x.id}" data-tip="Créneau spécial${x.label ? ' « ' + esc(x.label) + ' »' : ''} : ${esc(x.techIds.map(Store.techName).join(', '))} — cliquer pour modifier"` : ''}>${U.tl(t)}</div>`; }).join('')}</div>`; };
+  /** créneaux spéciaux d'un jour pour ces techniciens, par heure */
+  Views.specialMap = (date, techIds) => new Map(Store.extraSlotsOn(date, techIds).map(x => [x.time, x]));
 
   function decoRow(d) {
     const canEdit = Store.can('edit');
@@ -118,12 +121,13 @@
       const hol = H.get(d);
       const items = Store.itemsOn(d, t.id), blocks = Store.blocksOn(d, t.id), decos = Store.decosOn(d, t.id);
       nIt += items.length; nDone += items.filter(i => i.status === 'realise' || i.status === 'valide').length; nDeco += decos.length; nUrg += items.filter(i => i.urgent).length;
-      const slots = Cal.slotsFor(d, items.map(i => i.time));
+      const slots = Store.daySlots(d, [t.id]);
+      const special = Views.specialMap(d, [t.id]);
       const isToday = d === U.today();
       const fill = Math.max(0, slots.length - 1 - decos.length);
       return `<div class="drow ${hol ? 'is-hol' : ''} ${isToday ? 'is-today' : ''}" style="--ns:${slots.length}">
-        <div class="dlabel"><b>${U.dayShort(d)}</b><span>${U.dm(d)}</span>${canEdit && !hol ? `<button class="blk-btn" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer ${esc(t.name)} (absence, congé…)">${U.ic('ban')}<span>Bloquer</span></button>` : ''}</div>
-        <div class="dmain">${Views.timesCol(slots)}${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks, hol, variant: 'plan' })}</div>
+        <div class="dlabel"><b>${U.dayShort(d)}</b><span>${U.dm(d)}</span>${canEdit && !hol ? `<button class="blk-btn" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer ${esc(t.name)} (absence, congé, quelques heures…)">${U.ic('ban')}<span>Bloquer</span></button><button class="blk-btn xs-btn" data-action="xslot-new" data-tech="${t.id}" data-date="${d}" data-tip="Ajouter un créneau spécial pour ${esc(t.name)}">${U.ic('clock')}<span>Créneau</span></button>` : ''}</div>
+        <div class="dmain">${Views.timesCol(slots, special)}${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks, hol, variant: 'plan', special: new Set(special.keys()) })}</div>
         ${showDeco ? `<div class="ddeco ${hol ? 'is-hol' : ''}" data-drop="deco" data-tech="${t.id}" data-date="${d}"${hol ? ' data-hol="1"' : ''}>
           ${canEdit && !hol ? `<button class="deco-add" data-action="deco-new" data-tech="${t.id}" data-date="${d}">${U.ic('plus')} Ajout</button>` : `<div class="deco-add ro">${hol ? esc(hol.name) : ''}</div>`}
           ${decos.map(decoRow).join('')}${'<div class="deco-row dr-empty">–</div>'.repeat(fill)}
@@ -168,15 +172,19 @@
       const d = G.App.cur, mon = U.monday(d), days = Cal.weekDays(mon), techs = Store.visibleTechs();
       const hol = H.get(d);
       const all = Store.itemsOn(d);
-      const slots = Cal.slotsFor(d, all.map(i => i.time));
+      const slots = Store.daySlots(d, techs.map(t => t.id));
+      const special = Views.specialMap(d, techs.map(t => t.id));
       const canEdit = Store.can('edit');
       const tabs = days.map(x => { const n = Store.itemsOn(x).length; const h = H.get(x); return `<button class="dtab ${x === d ? 'on' : ''} ${h ? 'hol' : ''} ${x === U.today() ? 'today' : ''}" data-action="goto-day" data-date="${x}"><b>${U.dayShort(x)}</b><span>${U.dm(x)}</span><i>${h ? h.icon : n}</i></button>`; }).join('');
       const cols = techs.map(t => {
         const items = Store.itemsOn(d, t.id), blocks = Store.blocksOn(d, t.id), decos = Store.decosOn(d, t.id);
+        // lignes qui n'existent que pour d'autres techniciens (créneau spécial…) : grisées ici
+        const own = new Set(Store.daySlots(d, [t.id])), off = new Set(slots.filter(x => !own.has(x)));
+        const mine = Views.specialMap(d, [t.id]);
         return `<div class="dg-col" style="--tc:${t.color}">
           <div class="dg-h">${avatar(t)}<div class="tn"><b>${esc(t.name)}</b><small>${esc(t.team || '')}</small></div><span class="grow"></span><span class="cnt">${items.length}</span>
-            ${canEdit && !hol ? `<button class="btn icon xs ghost" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer">${U.ic('ban')}</button>` : ''}</div>
-          ${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks, hol, variant: 'day' })}
+            ${canEdit && !hol ? `<button class="btn icon xs ghost" data-action="xslot-new" data-tech="${t.id}" data-date="${d}" data-tip="Ajouter un créneau spécial">${U.ic('clock')}</button><button class="btn icon xs ghost" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer">${U.ic('ban')}</button>` : ''}</div>
+          ${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks, hol, variant: 'day', off, special: new Set(mine.keys()) })}
           <div class="dg-deco ${hol ? 'is-hol' : ''}" data-drop="deco" data-tech="${t.id}" data-date="${d}"${hol ? ' data-hol="1"' : ''}>
             <div class="dg-deco-h">Déco / Reco / Autre${canEdit && !hol ? `<button class="btn icon xs ghost" data-action="deco-new" data-tech="${t.id}" data-date="${d}" data-tip="Ajouter">${U.ic('plus')}</button>` : ''}</div>
             ${decos.map(decoRow).join('') || '<div class="dg-none">—</div>'}
@@ -188,7 +196,7 @@
           <h2>${U.cap(U.fmtLong(d))}${hol ? ` <span class="pill hol">${hol.icon} ${esc(hol.name)} — férié</span>` : ''}</h2>
           <div class="day-kpi"><span><b>${all.length}</b> rendez-vous</span><span><b>${all.filter(i => i.urgent).length}</b> urgent(s)</span><span><b>${Store.decosOn(d).length}</b> déco/reco</span></div></div>
         <div class="day-grid" style="--nt:${techs.length}">
-          <div class="dg-times"><div class="dg-h sp"></div>${Views.timesCol(slots)}</div>
+          <div class="dg-times"><div class="dg-h sp"></div>${Views.timesCol(slots, special)}</div>
           ${cols}
         </div></div>`;
     }
@@ -199,24 +207,26 @@
     id: 'edt', label: 'Emploi du temps', icon: 'edt', key: '3',
     tech() {
       const want = G.App.edtTech || Store.prefs.edtTech;
-      return Store.tech(want) || Store.findUserTech() || Store.activeTechs()[0] || null;
+      const ok = Store.allowedTechIds(), w = Store.tech(want);
+      return (w && (!ok || ok.has(w.id)) ? w : null) || Store.findUserTech() || Store.activeTechs()[0] || null;
     },
     render() {
       const t = this.tech();
       if (!t) return '<div class="view"><div class="empty"><h3>Aucun technicien</h3></div></div>';
       const mon = U.monday(G.App.cur), days = Cal.weekDays(mon);
-      const extra = []; days.forEach(d => Store.itemsOn(d, t.id).forEach(i => extra.push(i.time)));
+      const extra = []; days.forEach(d => Store.daySlots(d, [t.id]).forEach(x => extra.push(x)));
       const slots = Array.from(new Set(Cal.allSlots().concat(extra))).sort((a, b) => U.tmin(a) - U.tmin(b));
       const ro = Store.user.role === 'tech';
-      const techs = ro && Store.findUserTech() ? [] : Store.activeTechs();
+      // un prestataire peut passer d'un emploi du temps à l'autre parmi les plannings qu'il a le droit de voir
+      const techs = Store.activeTechs().length > 1 || !ro ? Store.activeTechs() : [];
       const { week } = U.isoWeek(mon);
       let total = 0;
       const cols = days.map(d => {
         const hol = H.get(d);
         const items = Store.itemsOn(d, t.id); total += items.length;
-        const worked = new Set(Cal.slotsFor(d, items.map(i => i.time)));
+        const worked = new Set(Store.daySlots(d, [t.id]));
         const off = new Set(slots.filter(x => !worked.has(x)));
-        return `<div class="edt-col ${hol ? 'hol' : ''} ${d === U.today() ? 'today' : ''}">${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks: Store.blocksOn(d, t.id), hol, variant: 'edt', off })}</div>`;
+        return `<div class="edt-col ${hol ? 'hol' : ''} ${d === U.today() ? 'today' : ''}">${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks: Store.blocksOn(d, t.id), hol, variant: 'edt', off, special: new Set(Views.specialMap(d, [t.id]).keys()) })}</div>`;
       }).join('');
       const heads = days.map(d => { const h = H.get(d); return `<div class="edt-dh ${d === U.today() ? 'today' : ''} ${h ? 'hol' : ''}" data-action="goto-day" data-date="${d}"><b>${U.dayLong(d)}</b><span>${U.fmtMed(d).replace(/^\S+ /, '')}</span>${h ? `<em>${h.icon} ${esc(h.name)}</em>` : ''}</div>`; }).join('');
       const pm = Cal.pmIndex(slots);
@@ -224,8 +234,8 @@
       const decos = []; days.forEach(d => Store.decosOn(d, t.id).forEach(x => decos.push(x)));
       const list = days.map(d => {
         const h = H.get(d); const items = Store.itemsOn(d, t.id).slice().sort((a, b) => U.tmin(a.time) - U.tmin(b.time)); const bl = Store.blocksOn(d, t.id);
-        return `<div class="ag-day ${d === U.today() ? 'today' : ''}"><div class="ag-dh"><b>${U.dayLong(d)} ${U.dm(d)}</b>${h ? `<span class="pill hol">${h.icon} ${esc(h.name)}</span>` : ''}${bl.map(b => `<span class="pill abs">${U.ic('ban')} ${esc(b.reason)}</span>`).join('')}</div>
-          ${items.map(i => { const ty = Store.type(i.type); const sl = Cal.slotsFor(d, [i.time]); const ix = sl.indexOf(i.time); return `<div class="ag-it ${i.urgent ? 'urgent' : ''} ${i.procable ? 'procable' : ''}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><div class="ag-t"><b>${U.tl(i.time)}</b><small>${U.tl(Cal.endTime(sl, ix, i.span || 1))}</small></div><div class="ag-b"><b>${esc(i.name)}</b><span>${esc(i.address)}${i.commune ? ', ' + esc(i.commune) : ''}</span><small>${esc(ty.label)}${i.techIds.length > 1 ? ' · duo' : ''}${i.procable ? ' · <b class="pro-t">saisi dans Procable</b>' : ''}</small></div>${(i.address || i.commune) ? `<a class="btn icon sm" href="${U.mapsUrl(i.address, i.commune)}" target="_blank" rel="noopener" data-tip="Itinéraire">${U.ic('nav')}</a>` : ''}</div>`; }).join('') || '<div class="ag-none">Aucun rendez-vous</div>'}</div>`;
+        return `<div class="ag-day ${d === U.today() ? 'today' : ''}"><div class="ag-dh"><b>${U.dayLong(d)} ${U.dm(d)}</b>${h ? `<span class="pill hol">${h.icon} ${esc(h.name)}</span>` : ''}${bl.map(b => `<span class="pill abs">${U.ic('ban')} ${esc(b.reason)}${b.period === 'slots' ? ' · ' + esc(Store.blockLabel(b)) : ''}</span>`).join('')}</div>
+          ${items.map(i => { const ty = Store.type(i.type); const sl = Store.itemSlots(i); const ix = sl.indexOf(i.time); return `<div class="ag-it ${i.urgent ? 'urgent' : ''} ${i.procable ? 'procable' : ''}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><div class="ag-t"><b>${U.tl(i.time)}</b><small>${U.tl(Cal.endTime(sl, ix, i.span || 1))}</small></div><div class="ag-b"><b>${esc(i.name)}</b><span>${esc(i.address)}${i.commune ? ', ' + esc(i.commune) : ''}</span><small>${esc(ty.label)}${i.techIds.length > 1 ? ' · duo' : ''}${i.procable ? ' · <b class="pro-t">saisi dans Procable</b>' : ''}</small></div>${(i.address || i.commune) ? `<a class="btn icon sm" href="${U.mapsUrl(i.address, i.commune)}" target="_blank" rel="noopener" data-tip="Itinéraire">${U.ic('nav')}</a>` : ''}</div>`; }).join('') || '<div class="ag-none">Aucun rendez-vous</div>'}</div>`;
       }).join('');
       return `<div class="view vw-edt" style="--tc:${t.color}">
         <aside class="edt-side">
@@ -255,7 +265,7 @@
     }
     const it = Store.db.interventions.find(x => x.id === id); if (!it) return '';
     const ty = Store.type(it.type), st = Store.status(it.status);
-    const slots = Cal.slotsFor(it.date, [it.time]); const ix = slots.indexOf(it.time);
+    const slots = Store.itemSlots(it); const ix = slots.indexOf(it.time);
     return `<div class="hc-h" style="--ty:${ty.color}"><span class="tchip" style="--ty:${ty.color}">${esc(ty.code)}</span><b>${esc(ty.label)}</b>${it.urgent ? `<span class="pill urg">${U.ic('zap')} URGENTE</span>` : ''}${it.procable ? `<span class="pill pro">${U.ic('check')} Procable</span>` : ''}</div>
       <div class="hc-b"><h4>${esc(it.name || '—')}</h4>
       <p>${U.ic('pin')} ${esc(it.address || '—')}${it.commune ? ', <b>' + esc(it.commune) + '</b>' : ''}</p>

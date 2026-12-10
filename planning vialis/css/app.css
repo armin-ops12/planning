@@ -291,6 +291,18 @@ code { font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(-
 .blk-btn { display: inline-flex; align-items: center; gap: 2px; margin-top: 3px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: max(8px, .72em); font-weight: 700; padding: 1px 4px; border-radius: 5px; opacity: .75; transition: .15s; }
 .blk-btn .ic { width: 1em; height: 1em; }
 .blk-btn:hover { opacity: 1; background: var(--red); border-color: var(--red); color: #fff; }
+.blk-btn.xs-btn:hover { background: var(--accent); border-color: var(--accent); }
+/* créneaux spéciaux : heure en couleur (cliquable), ligne légèrement teintée */
+.tl.xs { color: var(--accent); background: var(--accent-soft); cursor: pointer; }
+.tl.xs::after { content: '★'; position: absolute; right: 1px; top: 0; font-size: .6em; line-height: 1; }
+.tl.xs:hover { background: var(--accent); color: #fff; }
+.slot.xs { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.xs-time { flex: none; min-width: 58px; padding: 6px 8px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.hint { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--text2); font-size: 12.5px; }
+.hint .ic { flex: none; color: var(--accent); }
+.presta-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); }
+.presta-scope .fld.inline { margin: 0; }
+.presta-scope small { flex-basis: 100%; }
 .dmain { display: grid; grid-template-columns: var(--w-time) minmax(0, 1fr); min-width: 0; }
 .times { border-right: 1px solid var(--grid); background: var(--panel2); }
 .tl { height: var(--rh); display: flex; align-items: center; justify-content: center; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text2); border-bottom: 1px solid var(--grid); font-size: .95em; position: relative; }

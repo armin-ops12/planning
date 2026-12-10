@@ -48,10 +48,10 @@ LOG_SEND = 600
 BACKUP_KEEP = 60
 STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt", ".md"}
 
-COLLECTIONS = ("interventions", "decos", "blocks", "memos", "technicians")
+COLLECTIONS = ("interventions", "decos", "blocks", "memos", "technicians", "extraSlots")
 ROLE_COLS = {
-    "admin": {"interventions", "decos", "blocks", "memos", "technicians", "settings"},
-    "planif": {"interventions", "decos", "blocks", "memos"},
+    "admin": {"interventions", "decos", "blocks", "memos", "technicians", "extraSlots", "settings"},
+    "planif": {"interventions", "decos", "blocks", "memos", "extraSlots"},
     "tech": set(),
 }
 ROLES = ("admin", "planif", "tech")
@@ -133,6 +133,7 @@ def make_initial_state():
         "decos": seed["decos"],
         "blocks": seed["blocks"],
         "memos": seed.get("memos", []),
+        "extraSlots": seed.get("extraSlots", []),
         "users": [],
         "log": [],
     }
@@ -298,7 +299,15 @@ def presence_list():
 def broadcast_users():
     with LOCK:
         users = [public_user(u) for u in STATE["users"]]
-    broadcast({"type": "users", "users": users})
+        subs = list(SUBSCRIBERS.items())
+    full = json.dumps({"type": "users", "users": users}, ensure_ascii=False)
+    for q, u in subs:
+        # un prestataire ne reçoit que son propre compte
+        data = full if u.get("role") != "tech" else json.dumps({"type": "users", "users": [x for x in users if x["id"] == u["id"]]}, ensure_ascii=False)
+        try:
+            q.put_nowait(data)
+        except Exception:
+            pass
 
 
 # ----------------------------------------------------------------- opérations
@@ -362,13 +371,76 @@ def add_log(user, log):
     return entry
 
 
-def snapshot_for_client():
+# ----------------------------------------------------------------- visibilité des prestataires
+def visible_techs(user):
+    """Techniciens dont un compte en lecture seule (prestataire) peut voir le planning. None = tout le planning.
+    Réglage settings.prestaScope : « prestataires » (défaut), « soi » (son planning seulement) ou « tous »."""
+    if not user or user.get("role") != "tech":
+        return None
+    with LOCK:
+        scope = STATE.get("settings", {}).get("prestaScope") or "prestataires"
+        if scope == "tous":
+            return None
+        own = user.get("techId")
+        ids = set() if scope == "soi" else {t.get("id") for t in STATE.get("technicians", []) if t.get("external")}
+        if own:
+            ids.add(own)
+        return ids
+
+
+def visible_item(col, it, ids):
+    if ids is None or not isinstance(it, dict):
+        return True
+    if col in ("interventions", "extraSlots"):
+        return any(t in ids for t in (it.get("techIds") or []))
+    if col in ("decos", "blocks"):
+        return it.get("techId") in ids
+    return True  # mémos, techniciens, paramètres
+
+
+def snapshot_for_client(user=None):
+    ids = visible_techs(user)
     with LOCK:
         st = {k: v for k, v in STATE.items() if k not in ("users", "log")}
         st["users"] = [public_user(u) for u in STATE["users"]]
         st["log"] = STATE["log"][-LOG_SEND:]
         st["logTotal"] = len(STATE["log"])
+        if ids is not None:
+            for col in ("interventions", "decos", "blocks", "extraSlots"):
+                st[col] = [x for x in st.get(col, []) if visible_item(col, x, ids)]
+            st["users"] = [public_user(user)]
+            st["log"], st["logTotal"] = [], 0
         return json.loads(json.dumps(st))
+
+
+def broadcast_ops(msg):
+    """Diffuse des modifications : un prestataire ne reçoit que ce qu'il a le droit de voir."""
+    full = json.dumps(msg, ensure_ascii=False)
+    with LOCK:
+        subs = list(SUBSCRIBERS.items())
+    cache = {}
+    changes_scope = any(op.get("col") in ("settings", "technicians") for op in msg.get("ops") or [])
+    for q, u in subs:
+        ids = visible_techs(u)
+        if ids is None:
+            data = full
+        elif changes_scope:
+            data = json.dumps({"type": "resync"})  # la liste des plannings visibles a pu changer
+        else:
+            key = frozenset(ids)
+            if key not in cache:
+                ops = []
+                for op in msg.get("ops") or []:
+                    if op.get("op") == "put" and not visible_item(op.get("col"), op.get("item"), ids):
+                        ops.append({"op": "del", "col": op.get("col"), "id": (op.get("item") or {}).get("id")})
+                    else:
+                        ops.append(op)
+                cache[key] = json.dumps(dict(msg, ops=ops, log=None), ensure_ascii=False)
+            data = cache[key]
+        try:
+            q.put_nowait(data)
+        except Exception:
+            pass
 
 
 # ----------------------------------------------------------------- HTTP
@@ -521,9 +593,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(public_user(user))
 
         if head == "state" and method == "GET":
-            return self.json(snapshot_for_client())
+            return self.json(snapshot_for_client(user))
 
         if head == "log" and method == "GET":
+            if visible_techs(user) is not None:
+                return self.json({"items": [], "total": 0})
             offset = int((qs.get("offset") or ["0"])[0])
             with LOCK:
                 L = STATE["log"]
@@ -538,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
                 entry = add_log(user, b.get("log"))
                 rev = STATE["rev"]
             DIRTY.set()
-            broadcast({"type": "ops", "rev": rev, "clientId": b.get("clientId"), "ops": b.get("ops"), "log": entry})
+            broadcast_ops({"type": "ops", "rev": rev, "clientId": b.get("clientId"), "ops": b.get("ops"), "log": entry})
             return self.json({"ok": True, "rev": rev, "log": entry})
 
         if head == "password" and method == "POST":

@@ -4,7 +4,7 @@
   const U = G.U;
   const LS_SESSION = 'plantech.session';
   const LS_PREFS = 'plantech.prefs';
-  const COLS = ['interventions', 'decos', 'blocks', 'memos', 'technicians'];
+  const COLS = ['interventions', 'decos', 'blocks', 'memos', 'technicians', 'extraSlots'];
 
   const Store = {
     mode: 'local', db: null, user: null, token: null, serverInfo: null,
@@ -223,6 +223,8 @@
         Store.user = me; Store.emit('users');
       } else if (m.type === 'presence') {
         Store.presence = m.users || []; Store.emit('presence');
+      } else if (m.type === 'resync') {
+        Store.resync();
       } else if (m.type === 'reload') {
         Store.resync(); G.UI && G.UI.toast('La base a été restaurée par un administrateur', 'info');
       }
@@ -377,14 +379,18 @@
 
   /* ---------------------------------------------------------------- index & accès rapides */
   Store.index = () => {
-    if (Store.idx) return Store.idx;
+    const uid = Store.user ? Store.user.id + Store.user.role : '';
+    if (Store.idx && Store.idx.uid === uid) return Store.idx;
     const byDate = new Map(), decoByDate = new Map(), blocksByDate = new Map();
     const push = (m, k, v) => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(v); };
-    Store.db.interventions.forEach(i => push(byDate, i.date, i));
-    Store.db.decos.forEach(d => push(decoByDate, d.date, d));
-    Store.db.blocks.forEach(b => push(blocksByDate, b.date, b));
+    // un prestataire ne voit que les plannings autorisés (le serveur filtre déjà ; utile en mode local)
+    const ok = Store.allowedTechIds();
+    const see = ids => !ok || ids.some(t => ok.has(t));
+    Store.db.interventions.forEach(i => see(i.techIds) && push(byDate, i.date, i));
+    Store.db.decos.forEach(d => see([d.techId]) && push(decoByDate, d.date, d));
+    Store.db.blocks.forEach(b => see([b.techId]) && push(blocksByDate, b.date, b));
     decoByDate.forEach(a => a.sort((x, y) => (x.order || 0) - (y.order || 0) || String(x.createdAt || '').localeCompare(String(y.createdAt || ''))));
-    Store.idx = { byDate, decoByDate, blocksByDate, techMap: new Map(Store.db.technicians.map(t => [t.id, t])) };
+    Store.idx = { uid, byDate, decoByDate, blocksByDate, techMap: new Map(Store.db.technicians.map(t => [t.id, t])) };
     return Store.idx;
   };
   Store.itemsOn = (date, techId) => { const a = Store.index().byDate.get(date) || []; return techId ? a.filter(i => i.techIds.includes(techId)) : a; };
@@ -393,7 +399,17 @@
   Store.itemsBetween = (from, to) => Store.db.interventions.filter(i => i.date >= from && i.date <= to);
   Store.tech = id => Store.index().techMap.get(id) || null;
   Store.techs = () => Store.db.technicians.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
-  Store.activeTechs = () => Store.techs().filter(t => t.active !== false);
+  /** Comptes en lecture seule (prestataires) : techniciens dont ils voient le planning. null = tout le planning.
+   *  Réglage prestaScope : « prestataires » (défaut : le planning de tous les prestataires), « soi », « tous ». */
+  Store.allowedTechIds = () => {
+    const u = Store.user; if (!u || u.role !== 'tech' || !Store.db) return null;
+    const scope = Store.db.settings.prestaScope || 'prestataires';
+    if (scope === 'tous') return null;
+    const ids = new Set(scope === 'soi' ? [] : Store.db.technicians.filter(t => t.external).map(t => t.id));
+    if (u.techId) ids.add(u.techId);
+    return ids;
+  };
+  Store.activeTechs = () => { const ok = Store.allowedTechIds(); return Store.techs().filter(t => t.active !== false && (!ok || ok.has(t.id))); };
   Store.visibleTechs = () => {
     const hidden = new Set(Store.prefs.hiddenTechs || []);
     const team = Store.prefs.teamFilter;
@@ -434,6 +450,31 @@
     return { bg: bg || '', ink: bg ? U.ink(bg) : '', urgFill: bg === Store.URGENT_COLOR };
   };
   Store.techName = id => { const t = Store.tech(id); return t ? t.name : '?'; };
+  /* ---------------------------------------------------------------- créneaux spéciaux (pour certains techniciens seulement) */
+  /** règles qui s'appliquent ce jour-là à au moins un de ces techniciens : {time, techIds, from, until, label} */
+  Store.extraSlotsOn = (date, techIds) => {
+    const ids = [].concat(techIds || []).filter(Boolean);
+    if (!G.Cal.isWorkDay(date)) return [];
+    return (Store.db.extraSlots || []).filter(x => x.time && date >= (x.from || '') && (!x.until || date <= x.until) && (x.techIds || []).some(t => ids.includes(t)));
+  };
+  /** créneaux d'un jour pour un ou plusieurs techniciens : grille normale + créneaux spéciaux + horaires déjà utilisés */
+  Store.daySlots = (date, techIds, extra) => {
+    const ids = [].concat(techIds || []).filter(Boolean);
+    const times = (extra || []).slice();
+    ids.forEach(tid => {
+      Store.itemsOn(date, tid).forEach(i => times.push(i.time));
+      Store.blocksOn(date, tid).forEach(b => { if (b.period === 'slots') times.push(b.time); });
+    });
+    Store.extraSlotsOn(date, ids).forEach(x => times.push(x.time));
+    return G.Cal.slotsFor(date, times);
+  };
+  Store.itemSlots = it => Store.daySlots(it.date, it.techIds, [it.time]);
+  /** « journée », « matin », « après-midi » ou « 10h15 → 12h15 » */
+  Store.blockLabel = b => {
+    if (b.period !== 'slots') return { day: 'journée', am: 'matin', pm: 'après-midi' }[b.period] || '';
+    const sl = Store.daySlots(b.date, [b.techId], [b.time]); const i = sl.indexOf(b.time);
+    return `${U.tl(b.time)} → ${U.tl(G.Cal.endTime(sl, i, b.span || 1))}`;
+  };
   Store.itemLabel = it => `${it.type || ''} ${it.name || it.address || ''}`.trim();
 
   Store.findUserTech = () => (Store.user && Store.user.techId ? Store.tech(Store.user.techId) : null);

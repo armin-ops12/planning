@@ -15,18 +15,18 @@
     const hol = H.get(it.date);
     if (hol) out.push({ lvl: 'bad', txt: `${hol.icon} ${hol.name} — jour férié (bloqué)` });
     if (!Cal.isWorkDay(it.date)) out.push({ lvl: 'warn', txt: 'Jour non travaillé dans la configuration' });
-    const slots = Cal.slotsFor(it.date, [it.time]);
-    const i0 = slots.indexOf(it.time), i1 = i0 + (it.span || 1);
     (it.techIds || []).forEach(tid => {
       const tn = Store.techName(tid);
+      const slots = Store.daySlots(it.date, [tid], [it.time]);
+      const i0 = slots.indexOf(it.time), i1 = i0 + (it.span || 1);
       Store.itemsOn(it.date, tid).forEach(o => {
         if (o.id === ignoreId || o.status === 'annule') return;
         const a = slots.indexOf(o.time), b = a + (o.span || 1);
         if (a < i1 && i0 < b) out.push({ lvl: 'warn', txt: `${tn} a déjà « ${desc(o)} » à ${U.tl(o.time)}` });
       });
       Store.blocksOn(it.date, tid).forEach(bk => {
-        const r = Cal.periodRange(slots, bk.period); if (!r) return;
-        if (r[0] < i1 && i0 < r[0] + r[1]) out.push({ lvl: 'bad', txt: `${tn} est indisponible (${bk.reason}${bk.period === 'am' ? ', matin' : bk.period === 'pm' ? ', après-midi' : ''})` });
+        const r = Cal.blockRange(slots, bk); if (!r) return;
+        if (r[0] < i1 && i0 < r[0] + r[1]) out.push({ lvl: 'bad', txt: `${tn} est indisponible (${bk.reason}, ${Store.blockLabel(bk)})` });
       });
     });
     return out;
@@ -122,14 +122,16 @@
       onMount(el, m) {
         const f = el.querySelector('form');
         const sel = n => f.elements[n];
+        const daySl = () => Store.daySlots(sel('date').value, it.techIds, [it.time]);
         const fillTimes = () => {
-          const slots = Cal.slotsFor(sel('date').value, [it.time]);
+          const slots = daySl();
+          const spec = new Set(Store.extraSlotsOn(sel('date').value, it.techIds).map(x => x.time));
           if (!slots.includes(it.time)) it.time = slots[0];
-          sel('time').innerHTML = slots.map(t => `<option value="${t}" ${t === it.time ? 'selected' : ''}>${U.tl(t)}${Cal.isAM(t) ? ' (matin)' : ' (après-midi)'}</option>`).join('');
+          sel('time').innerHTML = slots.map(t => `<option value="${t}" ${t === it.time ? 'selected' : ''}>${U.tl(t)}${Cal.isAM(t) ? ' (matin)' : ' (après-midi)'}${spec.has(t) ? ' · créneau spécial' : ''}</option>`).join('');
           fillSpan();
         };
         const fillSpan = () => {
-          const slots = Cal.slotsFor(sel('date').value, [it.time]);
+          const slots = daySl();
           const i0 = Math.max(0, slots.indexOf(sel('time').value));
           const max = Math.max(1, slots.length - i0);
           if (it.span > max) it.span = max;
@@ -150,7 +152,7 @@
         el.querySelectorAll('.tp').forEach(b => b.addEventListener('click', () => {
           const id = b.dataset.tid; const i = it.techIds.indexOf(id);
           if (i >= 0) { if (it.techIds.length === 1) return UI.toast('Il faut au moins un technicien', 'warn'); it.techIds.splice(i, 1); } else it.techIds.push(id);
-          b.classList.toggle('on', it.techIds.includes(id)); refresh();
+          b.classList.toggle('on', it.techIds.includes(id)); fillTimes(); refresh();
         }));
         el.querySelectorAll('[data-ty]').forEach(b => b.addEventListener('click', () => { it.type = b.dataset.ty; el.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); }));
         el.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { it.status = b.dataset.st; el.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('on', x === b)); }));
@@ -244,7 +246,7 @@
     const s = Store.db.settings;
     const editing = opts.id ? Store.db.blocks.find(b => b.id === opts.id) : null;
     const ro = !Store.can('edit');
-    const b = editing ? U.clone(editing) : { id: U.uid('b'), techId: opts.techId, date: opts.date, period: 'day', reason: s.blockReasons[0] || 'Absent', note: '', until: opts.date };
+    const b = editing ? U.clone(editing) : { id: U.uid('b'), techId: opts.techId, date: opts.date, period: opts.time ? 'slots' : 'day', time: opts.time || '', span: 1, reason: s.blockReasons[0] || 'Absent', note: '', until: opts.date };
     const dis = ro ? 'disabled' : '';
     const body = `<form class="form">
       <div class="f-grid g2">
@@ -252,7 +254,11 @@
         <label class="fld"><span>Date</span><input type="date" name="date" value="${b.date}" ${dis}></label>
       </div>
       ${editing ? '' : `<label class="fld"><span>Jusqu'au (inclus) — pour bloquer plusieurs jours</span><input type="date" name="until" value="${b.until}" ${dis}></label>`}
-      <div class="fld"><span>Période</span><div class="seg wide">${[['day', 'Journée'], ['am', 'Matin'], ['pm', 'Après-midi']].map(([k, l]) => `<button type="button" data-p="${k}" class="${b.period === k ? 'on' : ''}" ${dis}>${l}</button>`).join('')}</div></div>
+      <div class="fld"><span>Période</span><div class="seg wide">${[['day', 'Journée'], ['am', 'Matin'], ['pm', 'Après-midi'], ['slots', 'Durée précise']].map(([k, l]) => `<button type="button" data-p="${k}" class="${b.period === k ? 'on' : ''}" ${dis}>${l}</button>`).join('')}</div></div>
+      <div class="f-grid g2 blk-slots" ${b.period === 'slots' ? '' : 'hidden'}>
+        <label class="fld"><span>À partir de</span><select name="btime" ${dis}></select></label>
+        <label class="fld"><span>Pendant</span><select name="bspan" ${dis}></select></label>
+      </div>
       <div class="fld"><span>Motif</span><div class="chips-pick">${s.blockReasons.map(r => `<button type="button" data-r="${esc(r)}" class="chip ${b.reason === r ? 'on' : ''}" ${dis}>${esc(r)}</button>`).join('')}</div></div>
       <label class="fld"><span>Précision (facultatif)</span><input name="note" value="${esc(b.note || '')}" maxlength="80" ${dis}></label>
     </form>`;
@@ -263,20 +269,37 @@
       onMount(el, m) {
         if (ro) return;
         const f = el.querySelector('form');
-        el.querySelectorAll('[data-p]').forEach(x => x.addEventListener('click', () => { b.period = x.dataset.p; el.querySelectorAll('[data-p]').forEach(y => y.classList.toggle('on', y === x)); }));
+        // durée précise : créneau de départ + nombre de créneaux (heure de fin affichée)
+        const fillB = () => {
+          const date = f.elements.date.value || b.date, tid = f.elements.techId.value;
+          const sl = Store.daySlots(date, [tid], b.time ? [b.time] : []);
+          if (!sl.includes(b.time)) b.time = sl[0] || '';
+          f.elements.btime.innerHTML = sl.map(t => `<option value="${t}" ${t === b.time ? 'selected' : ''}>${U.tl(t)}</option>`).join('');
+          const i0 = Math.max(0, sl.indexOf(b.time)), max = Math.max(1, sl.length - i0);
+          if ((b.span || 1) > max) b.span = max;
+          f.elements.bspan.innerHTML = Array.from({ length: max }, (_, k) => k + 1).map(n => `<option value="${n}" ${n === (b.span || 1) ? 'selected' : ''}>${n} créneau${n > 1 ? 'x' : ''} · jusqu'à ${U.tl(Cal.endTime(sl, i0, n))}</option>`).join('');
+        };
+        fillB();
+        f.elements.btime.addEventListener('change', () => { b.time = f.elements.btime.value; fillB(); });
+        f.elements.bspan.addEventListener('change', () => { b.span = +f.elements.bspan.value || 1; });
+        f.elements.date.addEventListener('change', fillB); f.elements.techId.addEventListener('change', fillB);
+        el.querySelectorAll('[data-p]').forEach(x => x.addEventListener('click', () => { b.period = x.dataset.p; el.querySelectorAll('[data-p]').forEach(y => y.classList.toggle('on', y === x)); el.querySelector('.blk-slots').hidden = b.period !== 'slots'; }));
         el.querySelectorAll('[data-r]').forEach(x => x.addEventListener('click', () => { b.reason = x.dataset.r; el.querySelectorAll('[data-r]').forEach(y => y.classList.toggle('on', y === x)); }));
         el.querySelector('[data-save]').addEventListener('click', async () => {
           b.techId = f.elements.techId.value; b.date = f.elements.date.value || b.date; b.note = f.elements.note.value.trim();
+          if (b.period === 'slots') { b.time = f.elements.btime.value; b.span = +f.elements.bspan.value || 1; if (!b.time) return UI.toast('Choisissez une heure de début', 'warn'); }
+          else { delete b.time; delete b.span; }
           const until = f.elements.until ? f.elements.until.value : b.date;
           const ops = [];
           if (editing) ops.push({ op: 'put', col: 'blocks', item: U.clone(b) });
           else {
             let d = b.date, guard = 0;
             const end = until && until >= b.date ? until : b.date;
-            while (d <= end && guard++ < 120) { if (Cal.isWorkDay(d) && !H.get(d)) ops.push({ op: 'put', col: 'blocks', item: Object.assign(U.clone(b), { id: U.uid('b'), date: d, until: undefined }) }); d = U.addDays(d, 1); }
+            // durée précise sur plusieurs jours : mêmes heures chaque jour où ce créneau existe
+            while (d <= end && guard++ < 120) { if (Cal.isWorkDay(d) && !H.get(d) && (b.period !== 'slots' || Store.daySlots(d, [b.techId]).includes(b.time) || d === b.date)) ops.push({ op: 'put', col: 'blocks', item: Object.assign(U.clone(b), { id: U.uid('b'), date: d, until: undefined }) }); d = U.addDays(d, 1); }
             if (!ops.length) return UI.toast('Aucun jour ouvré dans cette période', 'warn');
           }
-          const per = { day: 'journée', am: 'matin', pm: 'après-midi' }[b.period];
+          const per = Store.blockLabel(b);
           const ok = await Store.commit(ops, { log: { kind: 'block', text: `Blocage ${b.reason} (${per}) : ${Store.techName(b.techId)}, ${whenLabel(b.date)}${ops.length > 1 ? ` → ${whenLabel(until)} (${ops.length} j)` : ''}`, ref: { col: 'blocks', id: ops[0].item.id, date: b.date } } });
           if (ok) m.close();
         });
@@ -285,6 +308,69 @@
           m.close();
           await Store.commit([{ op: 'del', col: 'blocks', id: editing.id }], { log: { kind: 'delete', text: `Déblocage : ${Store.techName(editing.techId)}, ${whenLabel(editing.date)}` } });
           UI.toast('Technicien débloqué', 'success', { action: { label: 'Annuler', fn: Store.undo } });
+        });
+      }
+    });
+  };
+
+  /* ---------------------------------------------------------------- créneau spécial (une ligne en plus pour certains techniciens) */
+  Forms.xslot = (opts) => {
+    opts = opts || {};
+    const editing = opts.id ? (Store.db.extraSlots || []).find(x => x.id === opts.id) : null;
+    const ro = !Store.can('edit');
+    const day = opts.date || (G.App ? G.App.cur : U.today());
+    const x = editing ? U.clone(editing) : { id: U.uid('x'), time: opts.time || '07:15', techIds: opts.techId ? [opts.techId] : [], from: day, until: day, label: '' };
+    let many = x.until !== x.from;
+    const dis = ro ? 'disabled' : '';
+    const techs = Store.activeTechs().concat(Store.techs().filter(t => t.active === false && x.techIds.includes(t.id)));
+    const body = `<form class="form" autocomplete="off">
+      <p class="hint">${U.ic('clock')} Le créneau s'ajoute comme une ligne en plus, <b>uniquement</b> sur le planning des techniciens choisis.</p>
+      <div class="f-row"><label class="f-lbl">${U.ic('users')} Pour qui ?</label>
+        <div class="tech-pick">${techs.map(t => `<button type="button" class="tp ${x.techIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" style="--c:${t.color}" ${dis}><span class="av sm" style="--c:${t.color}">${esc(U.initials(t.name))}</span>${esc(t.name)}</button>`).join('')}</div></div>
+      <div class="f-grid g2">
+        <label class="fld"><span>Heure du créneau</span><input type="time" name="time" value="${esc(x.time)}" step="300" required ${dis}></label>
+        <label class="fld"><span>Libellé (facultatif)</span><input name="label" value="${esc(x.label || '')}" placeholder="ex. Astreinte, Soirée…" maxlength="30" ${dis}></label>
+      </div>
+      <div class="fld"><span>Quand ?</span><div class="seg wide"><button type="button" data-many="0" class="${many ? '' : 'on'}" ${dis}>Ce jour seulement</button><button type="button" data-many="1" class="${many ? 'on' : ''}" ${dis}>Plusieurs jours</button></div></div>
+      <div class="f-grid g2">
+        <label class="fld"><span class="xs-from">${many ? 'À partir du' : 'Le'}</span><input type="date" name="from" value="${esc(x.from)}" ${dis}></label>
+        <label class="fld xs-until" ${many ? '' : 'hidden'}><span>Jusqu'au (inclus) — vide = sans fin</span><input type="date" name="until" value="${esc(many ? (x.until || '') : '')}" ${dis}></label>
+      </div>
+    </form>`;
+    const footer = ro ? `<span class="grow"></span><button class="btn primary" data-close>Fermer</button>`
+      : `${editing ? `<button class="btn danger ghost" data-del>${U.ic('trash')} Supprimer le créneau</button>` : ''}<span class="grow"></span><button class="btn ghost" data-close>Annuler</button><button class="btn primary" data-save>${U.ic('check')} ${editing ? 'Enregistrer' : 'Ajouter le créneau'}</button>`;
+    UI.modal({
+      title: editing ? 'Créneau spécial' : 'Ajouter un créneau spécial', subtitle: 'Pour certains techniciens seulement', icon: 'clock', body, footer, cls: 'small',
+      onMount(el, m) {
+        if (ro) return;
+        const f = el.querySelector('form');
+        el.querySelectorAll('.tp').forEach(b => b.addEventListener('click', () => {
+          const id = b.dataset.tid, i = x.techIds.indexOf(id);
+          if (i >= 0) x.techIds.splice(i, 1); else x.techIds.push(id);
+          b.classList.toggle('on', x.techIds.includes(id));
+        }));
+        el.querySelectorAll('[data-many]').forEach(b => b.addEventListener('click', () => {
+          many = b.dataset.many === '1';
+          el.querySelectorAll('[data-many]').forEach(y => y.classList.toggle('on', y === b));
+          el.querySelector('.xs-until').hidden = !many; el.querySelector('.xs-from').textContent = many ? 'À partir du' : 'Le';
+        }));
+        el.querySelector('[data-save]').addEventListener('click', async () => {
+          x.time = f.elements.time.value; x.label = f.elements.label.value.trim();
+          x.from = f.elements.from.value || day; x.until = many ? (f.elements.until.value || '') : x.from;
+          if (!x.techIds.length) return UI.toast('Choisissez au moins un technicien', 'warn');
+          if (!/^\d{2}:\d{2}$/.test(x.time)) return UI.toast("Indiquez l'heure du créneau", 'warn');
+          if (x.until && x.until < x.from) return UI.toast('La date de fin est avant la date de début', 'warn');
+          if (Cal.allSlots().includes(x.time)) return UI.toast(`${U.tl(x.time)} est déjà un créneau normal pour tout le monde`, 'warn');
+          const when = x.until === x.from ? whenLabel(x.from) : `du ${whenLabel(x.from)}${x.until ? ' au ' + whenLabel(x.until) : ' (sans fin)'}`;
+          const ok = await Store.commit([{ op: 'put', col: 'extraSlots', item: U.clone(x) }], { log: { kind: editing ? 'edit' : 'create', text: `${editing ? 'Créneau spécial modifié' : 'Créneau spécial ajouté'} : ${U.tl(x.time)}${x.label ? ' (' + x.label + ')' : ''} — ${techNames(x.techIds)}, ${when}`, ref: { col: 'extraSlots', id: x.id, date: x.from } } });
+          if (ok) { m.close(); UI.toast('Créneau spécial enregistré', 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
+        });
+        const del = el.querySelector('[data-del]');
+        if (del) del.addEventListener('click', async () => {
+          if (!(await UI.confirm(`Supprimer le créneau spécial de <b>${U.tl(editing.time)}</b> (${esc(techNames(editing.techIds))}) ?<br><small>Les rendez-vous déjà posés à cette heure restent affichés.</small>`, { danger: true, ok: 'Supprimer' }))) return;
+          m.close();
+          const ok = await Store.commit([{ op: 'del', col: 'extraSlots', id: editing.id }], { log: { kind: 'delete', text: `Créneau spécial supprimé : ${U.tl(editing.time)} — ${techNames(editing.techIds)}` } });
+          if (ok) UI.toast('Créneau spécial supprimé', 'info', { action: { label: 'Annuler', fn: Store.undo } });
         });
       }
     });
@@ -319,7 +405,8 @@
     const hol = H.get(target.date);
     if (target.hol || hol) { UI.toast(`${hol ? hol.icon + ' ' + esc(hol.name) + ' : ' : ''}jour férié bloqué pour tout le monde`, 'warn'); G.App.render(); return; }
     const mode = Cal.dayMode(target.date);
-    if (target.off || mode === 'off' || (mode === 'am' && !Cal.isAM(target.time)) || (mode === 'pm' && Cal.isAM(target.time))) { UI.toast('Créneau non travaillé (ex. vendredi après-midi)', 'warn'); G.App.render(); return; }
+    const special = target.tech && Store.extraSlotsOn(target.date, [target.tech]).some(x => x.time === target.time);
+    if (target.off || (!special && (mode === 'off' || (mode === 'am' && !Cal.isAM(target.time)) || (mode === 'pm' && Cal.isAM(target.time))))) { UI.toast('Créneau non travaillé (ex. vendredi après-midi)', 'warn'); G.App.render(); return; }
     const next = U.clone(it);
     let techIds = it.techIds.slice();
     if (target.tech && srcTech && target.tech !== srcTech) {
@@ -328,7 +415,7 @@
     } else if (target.tech && !srcTech && !techIds.includes(target.tech)) techIds = [target.tech];
     next.techIds = Array.from(new Set(techIds));
     next.date = target.date; next.time = target.time;
-    const slots = Cal.slotsFor(next.date, [next.time]);
+    const slots = Store.daySlots(next.date, next.techIds, [next.time]);
     next.span = Math.max(1, Math.min(it.span || 1, slots.length - slots.indexOf(next.time)));
     if (copy) { next.id = U.uid('i'); delete next.createdAt; delete next.createdBy; next.status = Store.db.settings.defaultStatus || 'planifie'; next.procable = false; }
     if (!copy && next.date === it.date && next.time === it.time && next.techIds.join() === it.techIds.join()) return;

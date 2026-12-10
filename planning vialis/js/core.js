@@ -184,6 +184,12 @@
     if (period === 'pm') return pm < slots.length ? [pm, slots.length - pm] : null;
     return slots.length ? [0, slots.length] : null;
   };
+  /** lignes couvertes par un blocage : journée, matin, après-midi, ou durée précise (period « slots » : time + span) */
+  Cal.blockRange = (slots, b) => {
+    if (b.period !== 'slots') return Cal.periodRange(slots, b.period);
+    const i = slots.indexOf(b.time);
+    return i < 0 ? null : [i, Math.max(1, Math.min(b.span || 1, slots.length - i))];
+  };
   /** position verticale d'un élément (variables CSS) */
   Cal.posVars = (slots, idx, span) => {
     const pm = Cal.pmIndex(slots);

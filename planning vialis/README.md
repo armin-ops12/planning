@@ -45,9 +45,17 @@ Ces options marchent aussi avec le lanceur, par exemple `Lancer-le-planning.bat 
 |---|---|---|
 | `armin` | Administrateur | tout, y compris les techniciens, les comptes, les types, les créneaux, les jours fériés et les sauvegardes |
 | `antonin`, `quentin`, `cedric`, `gael`, `loic` | Planificateur | créer, modifier, déplacer et supprimer les rendez-vous, déco/reco, absences et mémos |
-| `jose`, `jerome` | Lecture seule (prestataires) | consulter le planning et leur emploi du temps, sans rien pouvoir modifier |
+| `jose`, `jerome` | Lecture seule (prestataires) | consulter le planning des prestataires et leur emploi du temps, sans rien pouvoir modifier |
 
 En mode partagé, les droits sont **vérifiés par le serveur** : un compte en lecture seule ne peut rien modifier, même en contournant l'interface.
+
+**Ce que voient les prestataires.** Par défaut, un compte en lecture seule ne voit que le planning des prestataires (José et Jérôme) : pas les rendez-vous, absences ni créneaux des techniciens internes, ni l'historique, ni la liste des comptes. Le réglage se trouve dans **Administration → Comptes & accès** :
+
+- **le planning des prestataires uniquement** (par défaut) ;
+- **uniquement leur propre planning** ;
+- **tout le planning**.
+
+En mode partagé, ce filtrage est fait **par le serveur** : les données des autres techniciens ne sont jamais envoyées au navigateur du prestataire, même en temps réel.
 
 Pour ajouter ou modifier des techniciens et des comptes : **Administration → Techniciens** et **Administration → Comptes & accès**. Un compte peut être relié à un technicien : la vue Emploi du temps s'ouvre alors par défaut sur ce technicien. Les comptes en lecture seule, José et Jérôme, arrivent directement sur leur emploi du temps à la connexion : c'est « leur espace ».
 
@@ -94,7 +102,19 @@ Sur le planning, la ligne affiche d'abord l'**adresse**, puis le nom s'il reste 
 
 ### Absences et jours fériés
 
-- **Bloquer**, sous le jour, déclare une absence (journée, matin ou après-midi), éventuellement sur plusieurs jours. Elle s'affiche en rouge « ABSENT ».
+- **Bloquer**, sous le jour, déclare une absence, éventuellement sur plusieurs jours. Elle s'affiche en rouge « ABSENT ». Quatre choix de période :
+  - **Journée**, **Matin** ou **Après-midi** ;
+  - **Durée précise** : on choisit l'heure de début (« À partir de ») et le nombre de créneaux (« Pendant »), par exemple de 10h15 à 12h15. Sur plusieurs jours, les mêmes heures sont bloquées chaque jour.
+
+### Créneaux spéciaux
+
+Un créneau spécial est une **ligne en plus sur le planning de certains techniciens seulement** : tôt le matin, entre midi et deux, en soirée…
+
+- Le bouton **Créneau**, sous chaque jour, ou **Administration → Créneaux & jours → Créneaux spéciaux → Ajouter** ouvre la fiche.
+- On choisit **pour qui** (un ou plusieurs techniciens), **l'heure**, un **libellé** facultatif (« Soirée », « Tôt »…), et **quand** : ce jour seulement, ou plusieurs jours (du… au…, laisser la date de fin vide pour « sans fin »).
+- La ligne apparaît avec une **★** et une teinte violette, uniquement sur les cartes des techniciens choisis. Dans la vue Jour, elle est hachurée pour les autres.
+- On peut ensuite y poser un rendez-vous comme sur un créneau normal : il est marqué « créneau spécial » dans la liste des heures.
+- Pour modifier ou supprimer un créneau spécial, cliquez sur son heure dans la colonne des heures, ou passez par l'Administration.
 - **Les jours fériés sont calculés automatiquement pour toutes les années**, y compris Pâques, l'Ascension et la Pentecôte. Ceux d'Alsace-Moselle (Vendredi saint, 26 décembre) sont inclus. La journée est bloquée en rouge pour tout le monde, et un rendez-vous ne peut pas y être déposé.
 - Dans **Administration → Jours fériés**, on peut désactiver un jour férié ou ajouter une fermeture (pont, journée d'entreprise…).
 

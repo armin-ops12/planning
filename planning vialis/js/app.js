@@ -303,7 +303,7 @@
   App.exportCsv = (from, to) => {
     const items = Store.itemsBetween(from, to).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const head = ['Date', 'Jour', 'Heure', 'Fin', 'Créneaux', 'Techniciens', 'V', 'Nom', 'Adresse', 'Commune', 'Type', 'Libellé', 'Statut', 'Urgent', 'Procable', 'Téléphone', 'Référence', 'Notes'];
-    const rows = items.map(i => { const sl = Cal.slotsFor(i.date, [i.time]); return [U.dmy(i.date), U.dayLong(i.date), U.tl(i.time), U.tl(Cal.endTime(sl, sl.indexOf(i.time), i.span || 1)), i.span || 1, i.techIds.map(Store.techName).join(' + '), i.v, i.name, i.address, i.commune, i.type, Store.type(i.type).label, Store.status(i.status).label, i.urgent ? 'OUI' : '', i.procable ? 'OUI' : '', i.phone, i.ref, i.notes]; });
+    const rows = items.map(i => { const sl = Store.itemSlots(i); return [U.dmy(i.date), U.dayLong(i.date), U.tl(i.time), U.tl(Cal.endTime(sl, sl.indexOf(i.time), i.span || 1)), i.span || 1, i.techIds.map(Store.techName).join(' + '), i.v, i.name, i.address, i.commune, i.type, Store.type(i.type).label, Store.status(i.status).label, i.urgent ? 'OUI' : '', i.procable ? 'OUI' : '', i.phone, i.ref, i.notes]; });
     const decos = Store.db.decos.filter(d => d.date >= from && d.date <= to).map(d => [U.dmy(d.date), U.dayLong(d.date), 'Déco/Reco', '', '', Store.techName(d.techId), d.v, d.name, d.address, d.commune, d.type, Store.decoType(d.type).label, Store.status(d.status).label, '', '', '', '', d.notes]);
     const csv = '﻿' + [head].concat(rows, decos).map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     U.download(`planning_${from}_${to}.csv`, csv, 'text/csv;charset=utf-8');
@@ -317,7 +317,7 @@
     const escI = s => String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PlanTech//Planning//FR', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:Planning ${escI(t.name)}`];
     items.forEach(i => {
-      const sl = Cal.slotsFor(i.date, [i.time]); const end = Cal.endTime(sl, sl.indexOf(i.time), i.span || 1);
+      const sl = Store.itemSlots(i); const end = Cal.endTime(sl, sl.indexOf(i.time), i.span || 1);
       lines.push('BEGIN:VEVENT', `UID:${i.id}@plantech`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART:${f(i.date, i.time)}`, `DTEND:${f(i.date, end)}`,
         `SUMMARY:${escI((i.urgent ? '⚡ ' : '') + i.type + ' — ' + (i.name || i.address))}`, `LOCATION:${escI([i.address, i.commune].filter(Boolean).join(', '))}`,
         `DESCRIPTION:${escI([Store.type(i.type).label, i.techIds.length > 1 ? 'Duo : ' + i.techIds.map(Store.techName).join(' + ') : '', i.phone ? 'Tél : ' + i.phone : '', i.notes].filter(Boolean).join('\n'))}`, 'END:VEVENT');
@@ -363,6 +363,8 @@
     'deco-new': el => Forms.deco({ techId: el.dataset.tech, date: el.dataset.date }),
     'open-block': el => Forms.block({ id: el.dataset.id }),
     block: el => Forms.block({ techId: el.dataset.tech, date: el.dataset.date }),
+    'xslot-new': el => Forms.xslot({ techId: el.dataset.tech, date: el.dataset.date }),
+    'open-xslot': el => Forms.xslot({ id: el.dataset.id }),
     'edt-of': el => { Store.setPref('edtTech', el.dataset.tech); App.go('edt', null, { tech: el.dataset.tech }); },
     'goto-day': el => App.go('jour', el.dataset.date),
     'goto-date': el => App.go(el.dataset.view || App.view, el.dataset.date),
@@ -398,7 +400,7 @@
     },
     'user-new': () => Views.userForm(), 'user-edit': el => Views.userForm(el.dataset.id), 'user-pass': el => Views.passwordForm(el.dataset.id),
     'save-types': () => Views.saveTypes(U.$('#view')), 'save-status': () => Views.saveStatus(U.$('#view')),
-    'save-slots': () => Views.saveSlots(U.$('#view')), 'save-options': () => Views.saveOptions(U.$('#view')),
+    'save-slots': () => Views.saveSlots(U.$('#view')), 'save-presta': () => Views.savePresta(U.$('#view')), 'save-options': () => Views.saveOptions(U.$('#view')),
     backup: () => Store.backup().then(() => UI.toast('Sauvegarde téléchargée', 'success')).catch(e => UI.toast(e.message, 'error')),
     'export-csv': () => App.exportCsv('0000-01-01', '9999-12-31'),
     'purge-before': async () => {
