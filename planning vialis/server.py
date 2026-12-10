@@ -160,9 +160,30 @@ def migrate(st):
     for k, v in seed["settings"].items():
         if k not in s:
             s[k] = v
+    migrate_settings(s, seed["settings"])
     for u in st["users"]:
         u.setdefault("tv", 0)
     return st
+
+
+OLD_DECO_SHORT = {"DECO": ("DÉCO", "DE"), "AVISE": ("AVISÉ", "AV"), "FILTRE_M": ("FILT −", "F−"),
+                  "FILTRE_P": ("FILT +", "F+"), "IMPAYE": ("IMPAYÉ", "IM"), "RECO": ("RECO", "RE")}
+
+
+def migrate_settings(s, seed_settings):
+    """Évolution v2 (une seule fois, identique à Store.migrateSettings côté navigateur) :
+    statuts « Réalisé » (jaune) puis « Planifié » (blanc) ; types déco abrégés en 2 lettres."""
+    if int(s.get("uiRev") or 0) >= 2:
+        return
+    old = {x.get("code"): x for x in (s.get("statuses") or []) if isinstance(x, dict)}
+    s["statuses"] = [dict(d, **old.get(d["code"], {})) for d in seed_settings["statuses"]]
+    if s.get("defaultStatus") not in {x["code"] for x in s["statuses"]}:
+        s["defaultStatus"] = "planifie"
+    for t in s.get("decoTypes") or []:
+        o = OLD_DECO_SHORT.get(t.get("code"))
+        if o and (not t.get("short") or t.get("short") == o[0]):
+            t["short"] = o[1]
+    s["uiRev"] = 2
 
 
 def save_now():

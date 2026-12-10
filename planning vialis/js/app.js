@@ -148,7 +148,7 @@
     // légende
     U.$('#legend').innerHTML = `<b class="lg-t">Légende</b>` + s.types.map(t => `<button class="lg-c ${App.hlType === t.code ? 'on' : ''}" style="--ty:${t.color}" data-action="legend-type" data-code="${esc(t.code)}" data-tip="${esc(t.label)} — cliquer pour surligner">${esc(t.code)}</button>`).join('') +
       '<span class="lg-sep"></span>' + s.statuses.filter(x => x.color).map(x => `<span class="lg-s" style="--c:${x.color}" data-tip="Statut : ${esc(x.label)}">${esc(x.label)}</span>`).join('') +
-      `<span class="lg-s urg" data-tip="Intervention urgente">${U.ic('zap')} Urgent</span><span class="lg-s hol" data-tip="Jour férié / absence">Férié · Absent</span>`;
+      `<span class="lg-s pro" data-tip="Intervention saisie dans Procable">Procable</span><span class="lg-s urg" data-tip="Intervention urgente">Urgent</span><span class="lg-s hol" data-tip="Jour férié / absence">Férié · Absent</span>`;
     U.$('#displayBtn').innerHTML = `${U.ic('sliders')}<span class="lbl"> Affichage : ${{ compact: 'Compact', confort: 'Confort', large: 'Large' }[p.density]}</span><span class="chev">${U.ic('chev-d')}</span>`;
     U.$('#hlStyle').textContent = App.hlType ? `#view [data-ty]:not([data-ty="${App.hlType.replace(/"/g, '')}"]){opacity:.16;filter:grayscale(.9)} #view [data-ty="${App.hlType.replace(/"/g, '')}"]{box-shadow:0 0 0 2px var(--accent)}` : '';
   };
@@ -197,9 +197,12 @@
     const avail = host.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - bannerH - 2;
     const fixed = ref.querySelector('.tcard-h').offsetHeight + ref.querySelector('.thead').offsetHeight + 2 + 3 * Math.max(0, nDays - 1);
     const lg = 4;
-    let rh = (avail - fixed - lg * nGaps) / nSlots;
-    rh = Math.floor(U.clamp(rh, 13, 34) * 2) / 2;
-    const fs = Math.min(rh * 0.8, U.clamp(rh * 0.56, 9, 15) * (Store.prefs.fontScale || 1));
+    const base = (avail - fixed - lg * nGaps) / nSlots;
+    // Compact : la semaine entière tient à l'écran. Confort / Large : cases plus hautes (on fait défiler un peu).
+    const boost = { compact: [1, 13, 34], confort: [1.2, 22, 40], large: [1.4, 26, 46] }[Store.prefs.density] || [1, 13, 34];
+    const rh = Math.floor(U.clamp(base * boost[0], boost[1], boost[2]) * 2) / 2;
+    // le texte grandit moins vite que la case : plus d'air autour du nom et de l'adresse
+    const fs = Math.min(rh * 0.8, U.clamp(Math.max(base * 0.56, rh * 0.46), 9, 15) * (Store.prefs.fontScale || 1));
     v.style.setProperty('--rh', rh + 'px');
     v.style.setProperty('--fs', fs.toFixed(2) + 'px');
     v.style.setProperty('--lg', lg + 'px');
@@ -240,8 +243,8 @@
   App.displayPop = anchor => {
     const p = Store.prefs, s = Store.db.settings;
     const html = `<div class="disp">
-      <div class="dp-sec tg"><label class="chk"><input type="checkbox" data-pref="fit" ${p.fit ? 'checked' : ''}><span><b>Semaine entière à l'écran</b> — comme l'ancien planning, sans défiler</span></label></div>
-      <div class="dp-sec"><b>Densité${p.fit ? ' <small class="muted">(Jour, Emploi du temps ; le Planning s\'ajuste à l\'écran)</small>' : ''}</b><div class="seg">${[['compact', 'Compact'], ['confort', 'Confort'], ['large', 'Large']].map(([k, l]) => `<button class="${p.density === k ? 'on' : ''}" data-dens="${k}">${l}</button>`).join('')}</div></div>
+      <div class="dp-sec tg"><label class="chk"><input type="checkbox" data-pref="fit" ${p.fit ? 'checked' : ''}><span><b>Planning ajusté à l'écran</b> — la hauteur des cases suit la taille de l'écran</span></label></div>
+      <div class="dp-sec"><b>Densité${p.fit ? ' <small class="muted">(Compact : semaine entière sans défiler · Confort / Large : cases plus hautes)</small>' : ''}</b><div class="seg">${[['compact', 'Compact'], ['confort', 'Confort'], ['large', 'Large']].map(([k, l]) => `<button class="${p.density === k ? 'on' : ''}" data-dens="${k}">${l}</button>`).join('')}</div></div>
       <div class="dp-sec"><b>Taille du texte <span id="fsv">${Math.round((p.fontScale || 1) * 100)} %</span></b><div class="fs-row"><button class="btn icon xs ghost" data-fs="-1">A−</button><input type="range" min="0.8" max="1.6" step="0.05" value="${p.fontScale || 1}" data-fsr><button class="btn icon xs ghost" data-fs="1">A+</button></div><small class="muted">Nom du client, adresse et type grossissent ensemble.</small></div>
       <div class="dp-sec"><b>Colonnes de techniciens</b><div class="seg">${[['auto', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']].map(([k, l]) => `<button class="${String(p.boardCols) === k ? 'on' : ''}" data-cols="${k}">${l}</button>`).join('')}</div></div>
       <div class="dp-sec tg">
@@ -299,9 +302,9 @@
   /* ---------------------------------------------------------------- exports */
   App.exportCsv = (from, to) => {
     const items = Store.itemsBetween(from, to).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-    const head = ['Date', 'Jour', 'Heure', 'Fin', 'Créneaux', 'Techniciens', 'V', 'Nom', 'Adresse', 'Commune', 'Type', 'Libellé', 'Statut', 'Urgent', 'Téléphone', 'Référence', 'Notes'];
-    const rows = items.map(i => { const sl = Cal.slotsFor(i.date, [i.time]); return [U.dmy(i.date), U.dayLong(i.date), U.tl(i.time), U.tl(Cal.endTime(sl, sl.indexOf(i.time), i.span || 1)), i.span || 1, i.techIds.map(Store.techName).join(' + '), i.v, i.name, i.address, i.commune, i.type, Store.type(i.type).label, Store.status(i.status).label, i.urgent ? 'OUI' : '', i.phone, i.ref, i.notes]; });
-    const decos = Store.db.decos.filter(d => d.date >= from && d.date <= to).map(d => [U.dmy(d.date), U.dayLong(d.date), 'Déco/Reco', '', '', Store.techName(d.techId), d.v, d.name, d.address, d.commune, d.type, Store.decoType(d.type).label, Store.status(d.status).label, '', '', '', d.notes]);
+    const head = ['Date', 'Jour', 'Heure', 'Fin', 'Créneaux', 'Techniciens', 'V', 'Nom', 'Adresse', 'Commune', 'Type', 'Libellé', 'Statut', 'Urgent', 'Procable', 'Téléphone', 'Référence', 'Notes'];
+    const rows = items.map(i => { const sl = Cal.slotsFor(i.date, [i.time]); return [U.dmy(i.date), U.dayLong(i.date), U.tl(i.time), U.tl(Cal.endTime(sl, sl.indexOf(i.time), i.span || 1)), i.span || 1, i.techIds.map(Store.techName).join(' + '), i.v, i.name, i.address, i.commune, i.type, Store.type(i.type).label, Store.status(i.status).label, i.urgent ? 'OUI' : '', i.procable ? 'OUI' : '', i.phone, i.ref, i.notes]; });
+    const decos = Store.db.decos.filter(d => d.date >= from && d.date <= to).map(d => [U.dmy(d.date), U.dayLong(d.date), 'Déco/Reco', '', '', Store.techName(d.techId), d.v, d.name, d.address, d.commune, d.type, Store.decoType(d.type).label, Store.status(d.status).label, '', '', '', '', d.notes]);
     const csv = '﻿' + [head].concat(rows, decos).map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     U.download(`planning_${from}_${to}.csv`, csv, 'text/csv;charset=utf-8');
     UI.toast(`${rows.length + decos.length} ligne(s) exportée(s)`, 'success');
