@@ -5,13 +5,16 @@ PlanTech — serveur de planning partagé
 =======================================
 Python 3.8+ uniquement, AUCUNE dépendance à installer.
 
-    python server.py                 -> http://localhost:8080
+    python server.py                 -> https://localhost:8080 (certificat fabriqué sur place)
+    python server.py --cert c.pem --key k.pem   -> https avec le certificat du service informatique
+    python server.py --http          -> sans chiffrement (déconseillé)
     python server.py --port 9000     -> autre port
     python server.py --no-browser    -> ne pas ouvrir le navigateur
 
 Les données sont stockées dans ./data/db.json (sauvegarde automatique quotidienne
 dans ./data/backups, 60 jours conservés). Les autres postes du réseau peuvent se
-connecter via l'adresse affichée au démarrage (http://<ip-du-poste>:8080).
+connecter via l'adresse affichée au démarrage (https://<ip-du-poste>:8080). Une ancienne adresse
+en http:// est redirigée automatiquement vers https:// sur le même port.
 """
 import argparse
 import base64
@@ -19,19 +22,24 @@ import datetime as dt
 import gzip
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import shutil
 import socket
+import ssl
 import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+
+import certificats
 
 VERSION = "1.0.0"
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -42,12 +50,17 @@ SECRET_PATH = os.path.join(DATA_DIR, "secret.key")
 SEED_PATH = os.path.join(ROOT, "js", "seed.js")
 
 TOKEN_DAYS = 30
+MIN_PW = 8  # longueur minimale d'un mot de passe choisi
+INITIAL_PW_PATH = os.path.join(DATA_DIR, "mots-de-passe-initiaux.txt")
 MAX_BODY = 40 * 1024 * 1024
 LOG_CAP = 10000
 LOG_SEND = 600
 BACKUP_KEEP = 60
 STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt", ".md",
               ".webmanifest", ".apk"}  # appli mobile : manifeste d'installation et appli Android
+# Seuls ces fichiers et dossiers sont servis : jamais data/, le code du serveur, android/, .git…
+PUBLIC_FILES = {"index.html", "mobile.html", "manifest.webmanifest", "sw.js", "PlanTech.apk"}
+PUBLIC_DIRS = {"js", "css", "assets"}
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 
@@ -65,6 +78,29 @@ DIRTY = threading.Event()
 SUBSCRIBERS = {}  # queue.Queue -> public user
 SECRET = b""
 FAILED = {}  # ip -> [timestamps]
+TLS = {}     # HTTPS : chemins du certificat, empreinte, mode (auto / fourni)
+HSTS = False
+
+# En-têtes de sécurité envoyés avec chaque réponse.
+# CSP : seuls les fichiers du planning s'exécutent ; seule sortie autorisée : la météo (Open-Meteo).
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "font-src 'self' data:; connect-src 'self' https://api.open-meteo.com; manifest-src 'self'; worker-src 'self'; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Content-Security-Policy": CSP,
+}
+
+
+def security_headers(handler):
+    for k, v in SECURITY_HEADERS.items():
+        handler.send_header(k, v)
+    if HSTS and TLS:
+        handler.send_header("Strict-Transport-Security", "max-age=31536000")
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -83,6 +119,33 @@ def load_seed():
     a = txt.index("/*SEED_START*/") + len("/*SEED_START*/")
     b = txt.index("/*SEED_END*/")
     return json.loads(txt[a:b])
+
+
+INITIAL_PW = []  # (identifiant, nom, mot de passe provisoire) des comptes créés au premier lancement
+
+
+def temp_password():
+    """Mot de passe provisoire facile à dicter : 8 signes sans caractères ambigus (0/o, 1/l…), ex. « k7mp-3qxa »."""
+    a = "abcdefghjkmnpqrstuvwxyz23456789"
+    s = "".join(secrets.choice(a) for _ in range(8))
+    return s[:4] + "-" + s[4:]
+
+
+def write_initial_passwords():
+    lines = ["PlanTech - mots de passe provisoires (premier lancement du serveur)",
+             "Donnez à chacun le sien. Il devra le remplacer par son propre mot de passe à la première connexion.",
+             "Supprimez ce fichier une fois les mots de passe distribués.", ""]
+    lines += [f"{name:<12} identifiant : {user:<10} mot de passe : {pw}" for user, name, pw in INITIAL_PW]
+    with open(INITIAL_PW_PATH, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    private_file(INITIAL_PW_PATH)
+
+
+def default_password_accounts():
+    """Comptes qui n'ont jamais remplacé l'ancien mot de passe commun « planning »."""
+    with LOCK:
+        users = [dict(u) for u in STATE.get("users", []) if u.get("mustChange") and not u.get("disabled")]
+    return [u.get("name") or u.get("username") for u in users if verify_pw("planning", u.get("pass"))]
 
 
 def hash_pw(pw):
@@ -108,6 +171,9 @@ def verify_pw(pw, stored):
     except Exception:
         return False
     return False
+
+
+DUMMY_HASH = hash_pw(secrets.token_hex(8))  # pour un identifiant inconnu : même temps de calcul qu'un vrai compte
 
 
 def public_user(u):
@@ -140,9 +206,12 @@ def make_initial_state():
         "users": [],
         "log": [],
     }
+    INITIAL_PW.clear()
     for u in seed["users"]:
         u = dict(u)
-        pw = u.pop("password", "planning")
+        u.pop("password", None)
+        pw = temp_password()  # mot de passe provisoire propre à chaque compte (jamais « planning » sur un serveur)
+        INITIAL_PW.append((u.get("username"), u.get("name"), pw))
         u["pass"] = hash_pw(pw)
         u["mustChange"] = True
         u["tv"] = 0
@@ -190,6 +259,14 @@ def migrate_settings(s, seed_settings):
     s["uiRev"] = 2
 
 
+def private_file(path):
+    """Fichier lisible par le seul compte qui fait tourner le serveur (sans effet sous Windows : droits du dossier)."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def save_now():
     with LOCK:
         data = json.dumps(STATE, ensure_ascii=False, separators=(",", ":"))
@@ -198,6 +275,7 @@ def save_now():
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
+    private_file(tmp)
     os.replace(tmp, DB_PATH)
     daily_backup()
 
@@ -239,6 +317,7 @@ def load_state():
         SECRET = secrets.token_bytes(48)
         with open(SECRET_PATH, "wb") as f:
             f.write(SECRET)
+    private_file(SECRET_PATH)
     if os.path.exists(DB_PATH):
         with open(DB_PATH, encoding="utf-8") as f:
             STATE = migrate(json.load(f))
@@ -246,7 +325,12 @@ def load_state():
     else:
         STATE = make_initial_state()
         save_now()
+        write_initial_passwords()
         print("  Nouvelle base créée avec les données de départ (data/db.json)")
+        print("  Mots de passe provisoires (un par compte, à changer à la première connexion) :")
+        for user, name, pw in INITIAL_PW:
+            print(f"    {name:<12} {user:<10} {pw}")
+        print(f"  Ils sont aussi dans {INITIAL_PW_PATH} : supprimez ce fichier une fois distribués.")
     daily_backup()
 
 
@@ -313,6 +397,45 @@ def broadcast_users():
             pass
 
 
+# ----------------------------------------------------------------- contrôle des champs
+# Les champs « techniques » (identifiants, couleurs, codes, dates) sont réinsérés tels quels dans les pages :
+# on refuse tout caractère qui permettrait d'y glisser du code (défense en plus de la CSP et de l'échappement).
+SAFE_ID = re.compile(r"[A-Za-z0-9_.:\-]{1,80}")
+FIELD_RULES = {
+    "id": SAFE_ID,
+    "techId": re.compile(r"([A-Za-z0-9_.:\-]{1,80})?"),
+    "color": re.compile(r"(#[0-9A-Fa-f]{3,8}|[A-Za-z]{1,20})?"),
+    "date": re.compile(r"(\d{4}-\d{2}-\d{2})?"),
+    "from": re.compile(r"(\d{4}-\d{2}-\d{2})?"),
+    "until": re.compile(r"(\d{4}-\d{2}-\d{2})?"),
+    "time": re.compile(r"(\d{1,2}:\d{2})?"),
+}
+for _k in ("status", "type", "v", "period", "code", "short", "team"):
+    FIELD_RULES[_k] = re.compile(r"[^<>\"'`\\]{0,60}")
+
+
+def check_fields(obj, where="élément"):
+    if not isinstance(obj, dict):
+        return
+    for k, rule in FIELD_RULES.items():
+        v = obj.get(k)
+        if v is None:
+            continue
+        if not isinstance(v, str) or not rule.fullmatch(v):
+            raise ValueError(f"Valeur refusée pour « {k} » ({where}) : caractères non autorisés")
+    tids = obj.get("techIds")
+    if tids is not None and (not isinstance(tids, list) or len(tids) > 50
+                             or not all(isinstance(t, str) and SAFE_ID.fullmatch(t) for t in tids)):
+        raise ValueError(f"Valeur refusée pour « techIds » ({where})")
+
+
+def check_settings(st):
+    for key, val in st.items():
+        if isinstance(val, list):
+            for x in val:
+                check_fields(x, "paramètres : " + key)
+
+
 # ----------------------------------------------------------------- opérations
 def apply_ops(ops, user):
     allowed = ROLE_COLS.get(user.get("role"), set())
@@ -328,13 +451,15 @@ def apply_ops(ops, user):
         if col == "settings":
             if kind != "set" or not isinstance(op.get("item"), dict):
                 raise ValueError("Paramètres invalides")
+            check_settings(op["item"])
             continue
         if kind == "put":
             it = op.get("item")
             if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not (0 < len(it["id"]) <= 80):
                 raise ValueError("Élément invalide")
+            check_fields(it, col)
         elif kind == "del":
-            if not isinstance(op.get("id"), str):
+            if not isinstance(op.get("id"), str) or not SAFE_ID.fullmatch(op["id"]):
                 raise ValueError("Identifiant invalide")
         else:
             raise ValueError("Type d'opération inconnu")
@@ -395,7 +520,8 @@ def visible_item(col, it, ids):
     if ids is None or not isinstance(it, dict):
         return True
     if col in ("interventions", "extraSlots"):
-        return any(t in ids for t in (it.get("techIds") or []))
+        tids = it.get("techIds")
+        return isinstance(tids, list) and any(isinstance(t, str) and t in ids for t in tids)
     if col in ("decos", "blocks"):
         return it.get("techId") in ids
     return True  # mémos, techniciens, paramètres
@@ -447,8 +573,48 @@ def broadcast_ops(msg):
 
 
 # ----------------------------------------------------------------- HTTP
+def drain_body(h, limit=1 << 20):
+    """Lit le contenu d'une requête refusée sans l'avoir lu (session expirée, droit manquant…) : sinon le système
+    coupe la connexion brutalement et le navigateur affiche « serveur injoignable » au lieu du vrai message."""
+    if getattr(h, "_body_read", False):
+        return
+    h._body_read = True
+    try:
+        n = int(h.headers.get("Content-Length") or 0)
+        if 0 < n <= limit:
+            h.rfile.read(n)
+    except Exception:
+        pass
+
+
+def public_path(path):
+    """Chemin réel d'un fichier public, ou None. Comparaisons insensibles à la casse : sous Windows et macOS,
+    « Data/db.json » ou « DATA\\db.json » désignent le même fichier que « data/db.json »."""
+    rel = unquote(path).replace("\\", "/").lstrip("/")
+    parts = rel.split("/")
+    if not rel or "\0" in rel or any(p in ("", ".", "..") or p.startswith(".") or p != p.rstrip(". ") for p in parts):
+        return None
+    top = parts[0]
+    if not ((len(parts) == 1 and top in PUBLIC_FILES) or (len(parts) > 1 and top in PUBLIC_DIRS)):
+        return None
+    full = os.path.realpath(os.path.join(ROOT, *parts))
+    root = os.path.normcase(os.path.realpath(ROOT)) + os.sep
+    data = os.path.normcase(os.path.realpath(DATA_DIR)) + os.sep
+    nfull = os.path.normcase(full)
+    if not nfull.startswith(root) or nfull.startswith(data) or nfull == data.rstrip(os.sep):
+        return None
+    if os.path.splitext(full)[1].lower() not in STATIC_EXT or not os.path.isfile(full):
+        return None
+    return full
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PlanTech/" + VERSION
+    server_version = "PlanTech"
+    sys_version = ""
+    timeout = 60  # une connexion muette est fermée au bout d'une minute (le flux temps réel envoie un signe toutes les 15 s)
+
+    def version_string(self):  # ne pas annoncer les versions de Python et de PlanTech
+        return "PlanTech"
 
     def log_message(self, fmt, *args):  # console silencieuse
         pass
@@ -466,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if "Cache-Control" not in (extra or {}):  # un seul en-tête (sinon « no-store » empêche la copie hors connexion)
             self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        security_headers(self)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -480,7 +646,10 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"error": msg}, status)
 
     def body(self):
+        self._body_read = True
         n = int(self.headers.get("Content-Length") or 0)
+        if n < 0:
+            raise ValueError("Longueur de requête invalide")
         if n > MAX_BODY:
             raise ValueError("Requête trop volumineuse")
         raw = self.rfile.read(n) if n else b"{}"
@@ -508,6 +677,13 @@ class Handler(BaseHTTPRequestHandler):
         self.route("DELETE")
 
     def route(self, method):
+        self._body_read = False
+        try:
+            self._route(method)
+        finally:
+            drain_body(self)
+
+    def _route(self, method):
         url = urlparse(self.path)
         path = url.path
         try:
@@ -534,13 +710,12 @@ class Handler(BaseHTTPRequestHandler):
             path = "/index.html"
         elif path.rstrip("/") in ("/mobile", "/m"):  # adresse courte de la version mobile
             path = "/mobile.html"
-        rel = unquote(path).lstrip("/").replace("\\", "/")
-        if rel.startswith("data/") or ".." in rel or rel.startswith("."):
+        elif path in ("/certificat", "/certificat.crt"):  # certificat de l'autorité locale, à installer sur les appareils
+            return send_ca(self)
+        full = public_path(path)
+        if not full:
             return self.err(404, "Introuvable")
-        full = os.path.realpath(os.path.join(ROOT, rel))
         ext = os.path.splitext(full)[1].lower()
-        if not full.startswith(ROOT + os.sep) or ext not in STATIC_EXT or not os.path.isfile(full):
-            return self.err(404, "Introuvable")
         with open(full, "rb") as f:
             data = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
@@ -574,12 +749,16 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             with LOCK:
                 u = find_user(username=b.get("username", ""))
-                ok = bool(u) and not u.get("disabled") and verify_pw(b.get("password", ""), u.get("pass"))
+                good_pw = verify_pw(b.get("password", ""), u.get("pass") if u else DUMMY_HASH)
+                ok = bool(u) and not u.get("disabled") and good_pw
                 if ok and not str(u.get("pass", "")).startswith("pbkdf2$"):
                     u["pass"] = hash_pw(b.get("password", ""))
                     DIRTY.set()
             if not ok:
                 FAILED[ip] = recent + [time.time()]
+                if len(FAILED) > 5000:  # oublier les adresses qui n'ont plus d'échec récent
+                    for k in [k for k, v in list(FAILED.items()) if not v or v[-1] < time.time() - 600]:
+                        FAILED.pop(k, None)
                 time.sleep(0.4)
                 return self.err(401, "Identifiant ou mot de passe incorrect")
             FAILED.pop(ip, None)
@@ -626,8 +805,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             target_id = b.get("userId") or user["id"]
             new = str(b.get("new") or "")
-            if len(new) < 4:
-                raise ValueError("Le mot de passe doit contenir au moins 4 caractères")
+            if len(new) < MIN_PW:
+                raise ValueError(f"Le mot de passe doit contenir au moins {MIN_PW} caractères")
             with LOCK:
                 target = find_user(uid=target_id)
                 if not target:
@@ -659,9 +838,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Identifiant invalide")
                 if b.get("role") not in ROLES:
                     raise ValueError("Rôle invalide")
+                check_fields({"color": b.get("color"), "techId": b.get("techId")}, "compte")
                 pw = str(b.get("password") or "")
-                if len(pw) < 4:
-                    raise ValueError("Mot de passe trop court (4 caractères minimum)")
+                if len(pw) < MIN_PW:
+                    raise ValueError(f"Mot de passe trop court ({MIN_PW} caractères minimum)")
                 with LOCK:
                     if find_user(username=username):
                         raise ValueError("Cet identifiant existe déjà")
@@ -682,6 +862,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.err(404, "Compte introuvable")
                     if "role" in b and b["role"] not in ROLES:
                         raise ValueError("Rôle invalide")
+                    check_fields({"color": b.get("color"), "techId": b.get("techId")}, "compte")
                     admins = [u for u in STATE["users"] if u.get("role") == "admin" and not u.get("disabled")]
                     demote = (b.get("role", t["role"]) != "admin" or b.get("disabled")) and t.get("role") == "admin"
                     if demote and len(admins) <= 1:
@@ -760,6 +941,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
+        security_headers(self)
         self.end_headers()
         with LOCK:
             SUBSCRIBERS[q] = public_user(user)
@@ -782,6 +964,111 @@ class Handler(BaseHTTPRequestHandler):
             broadcast({"type": "presence", "users": presence_list()})
 
 
+def send_ca(h):
+    """Certificat public de l'autorité locale (aucun secret) : à installer une fois par appareil."""
+    if TLS.get("mode") != "auto" or not os.path.isfile(TLS.get("ca", "")):
+        return h.err(404, "Introuvable")
+    with open(TLS["ca"], "rb") as f:
+        data = f.read()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/x-x509-ca-cert")
+    h.send_header("Content-Disposition", 'attachment; filename="PlanTech-certificat.crt"')
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Cache-Control", "no-store")
+    security_headers(h)
+    h.end_headers()
+    if h.command != "HEAD":
+        h.wfile.write(data)
+
+
+class RedirectHandler(BaseHTTPRequestHandler):
+    """Requête en http:// sur le port https : renvoi vers la même adresse en https://."""
+    server_version = "PlanTech"
+    sys_version = ""
+    timeout = 15
+
+    def version_string(self):  # ne pas annoncer les versions de Python et de PlanTech
+        return "PlanTech"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _go(self):
+        path = self.path if self.path.startswith("/") and not self.path.startswith("//") else "/"
+        if urlparse(path).path in ("/certificat", "/certificat.crt") and TLS.get("mode") == "auto":
+            return send_ca(self)  # en http aussi : c'est justement ce qu'il faut installer avant de passer en https
+        host = self.headers.get("Host") or ""
+        if not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?|\[[0-9A-Fa-f:.]+\](:\d{1,5})?", host):
+            host = "localhost:%d" % self.server.server_address[1]
+        self.send_response(301 if self.command in ("GET", "HEAD") else 308)
+        self.send_header("Location", "https://" + host + path)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        security_headers(self)
+        self.end_headers()
+        drain_body(self, 64 << 10)
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_OPTIONS = _go
+
+
+class PlanTechServer(ThreadingHTTPServer):
+    """Serveur multi-connexions. En HTTPS, le même port accepte aussi les anciennes adresses en http:// (renvoyées vers https)."""
+    daemon_threads = True
+    allow_reuse_address = True
+    ssl_ctx = None
+
+    def finish_request(self, request, client_address):
+        if self.ssl_ctx is None:
+            return self.RequestHandlerClass(request, client_address, self)
+        try:
+            request.settimeout(10)
+            first = request.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return
+        if not first:
+            return
+        if first[0] != 0x16:  # pas un début de négociation TLS : simple http://
+            return RedirectHandler(request, client_address, self)
+        try:
+            tls = self.ssl_ctx.wrap_socket(request, server_side=True)
+        except (ssl.SSLError, OSError):
+            return  # certificat refusé par l'appareil, connexion coupée…
+        try:
+            tls.settimeout(None)
+            self.RequestHandlerClass(tls, client_address, self)
+        finally:
+            try:
+                tls.shutdown(socket.SHUT_WR)  # fin d'envoi propre avant fermeture (comme en http)
+            except OSError:
+                pass
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+
+def setup_tls(args, hosts_names, hosts_ips):
+    """Prépare le contexte TLS. Renvoie None en mode --http."""
+    if args.http:
+        return None
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_ciphers("ECDHE+AESGCM:ECDHE+CHACHA20")  # TLS 1.2 : chiffrement authentifié et confidentialité persistante seulement
+    ctx.options |= ssl.OP_NO_COMPRESSION | ssl.OP_CIPHER_SERVER_PREFERENCE
+    if args.cert or args.key:
+        if not (args.cert and args.key):
+            print("  ! --cert et --key vont ensemble (fichiers PEM du certificat et de sa clé).")
+            sys.exit(1)
+        ctx.load_cert_chain(args.cert, args.key)
+        TLS.update(mode="fourni", cert=os.path.abspath(args.cert))
+        return ctx
+    print("  Préparation du certificat HTTPS…")
+    info = certificats.ensure(os.path.join(DATA_DIR, "tls"), hosts_names, hosts_ips, force=args.nouveau_certificat)
+    ctx.load_cert_chain(info["cert"], info["key"])
+    TLS.update(mode="auto", **info)
+    return ctx
+
+
 def lan_addresses():
     ips = set()
     try:
@@ -800,33 +1087,74 @@ def main():
     ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--data", default=os.environ.get("PLANTECH_DATA"), help="dossier des données (défaut : ./data)")
+    ap.add_argument("--http", action="store_true", help="sans chiffrement (déconseillé, réseau interne de confiance seulement)")
+    ap.add_argument("--cert", help="certificat HTTPS fourni par le service informatique (fichier PEM)")
+    ap.add_argument("--key", help="clé privée de ce certificat (fichier PEM)")
+    ap.add_argument("--hosts", default="", help="noms ou adresses en plus pour le certificat fabriqué, séparés par des virgules")
+    ap.add_argument("--nouveau-certificat", action="store_true", help="refabriquer le certificat (à réinstaller sur les appareils)")
+    ap.add_argument("--hsts", action="store_true", help="demander aux navigateurs de toujours utiliser https pour ce nom")
     args = ap.parse_args()
     if args.data:
-        global DATA_DIR, DB_PATH, BACKUP_DIR, SECRET_PATH
+        global DATA_DIR, DB_PATH, BACKUP_DIR, SECRET_PATH, INITIAL_PW_PATH
         DATA_DIR = os.path.abspath(args.data)
         DB_PATH = os.path.join(DATA_DIR, "db.json")
         BACKUP_DIR = os.path.join(DATA_DIR, "backups")
         SECRET_PATH = os.path.join(DATA_DIR, "secret.key")
+        INITIAL_PW_PATH = os.path.join(DATA_DIR, "mots-de-passe-initiaux.txt")
 
     print("\n  PlanTech — planning des techniciens  v" + VERSION)
     print("  " + "-" * 44)
     load_state()
     threading.Thread(target=saver_loop, daemon=True).start()
+    old_pw = default_password_accounts()
+    if old_pw:
+        print("  ! Comptes encore sur l'ancien mot de passe commun « planning » : " + ", ".join(old_pw))
+        print("    Réinitialisez-les dans Administration > Comptes (mot de passe provisoire propre à chacun).")
 
-    ThreadingHTTPServer.daemon_threads = True
-    ThreadingHTTPServer.allow_reuse_address = True
+    global HSTS
+    lan = lan_addresses() if args.host in ("0.0.0.0", "") else []
+    extra = [h.strip() for h in args.hosts.split(",") if h.strip()]
+    names, ips = ["localhost"], ["127.0.0.1", "::1"]
+    for h in [socket.gethostname(), socket.getfqdn()] + extra + lan:
+        try:
+            ip = str(ipaddress.ip_address(h))
+            if ip not in ips:
+                ips.append(ip)
+        except ValueError:
+            if h and h.lower() not in names and h.lower() != "localhost.localdomain":
+                names.append(h.lower())
     try:
-        srv = ThreadingHTTPServer((args.host, args.port), Handler)
+        ctx = setup_tls(args, names, ips)
+    except (OSError, ssl.SSLError, ValueError) as e:
+        print(f"\n  ! HTTPS impossible : {e}")
+        print("  Vérifiez les fichiers --cert / --key, ou lancez avec --http pour démarrer sans chiffrement.")
+        sys.exit(1)
+    HSTS = bool(args.hsts and ctx)
+    try:
+        srv = PlanTechServer((args.host, args.port), Handler)
     except OSError as e:
         print(f"\n  Impossible d'ouvrir le port {args.port} : {e}")
         print("  Essayez : python server.py --port 8090")
         sys.exit(1)
+    srv.ssl_ctx = ctx
 
-    local = f"http://localhost:{args.port}"
+    scheme = "https" if ctx else "http"
+    local = f"{scheme}://localhost:{args.port}"
     print(f"\n  Sur ce poste       : {local}")
-    if args.host in ("0.0.0.0", ""):
-        for ip in lan_addresses():
-            print(f"  Depuis le réseau   : http://{ip}:{args.port}")
+    for ip in lan:
+        print(f"  Depuis le réseau   : {scheme}://{ip}:{args.port}")
+    if ctx and TLS.get("mode") == "auto":
+        print("\n  HTTPS : certificat fabriqué sur place" + (" (nouveau)" if TLS.get("created") else "") + f", valable jusqu'au {TLS['not_after'][:10]}.")
+        print("  À installer une fois sur chaque ordinateur et téléphone : " + TLS["ca"])
+        print(f"    (aussi téléchargeable à l'adresse {scheme}://<adresse-du-serveur>:{args.port}/certificat)")
+        print("  Empreinte SHA-256 à vérifier : " + TLS["fingerprint"])
+        if TLS.get("missing"):
+            print("  ! Le certificat ne couvre pas : " + ", ".join(TLS["missing"]) + " (nom ou adresse du poste changé ?)")
+            print("    Relancez avec --nouveau-certificat, puis réinstallez le certificat sur les appareils.")
+    elif ctx:
+        print("\n  HTTPS : certificat fourni (" + TLS["cert"] + ")")
+    else:
+        print("\n  ! Sans chiffrement (--http) : à réserver à un réseau interne de confiance.")
     print("\n  Données : " + DB_PATH)
     print("  Laissez cette fenêtre ouverte. Ctrl+C pour arrêter.\n")
     if not args.no_browser:

@@ -14,8 +14,10 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -23,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -41,6 +44,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
+import javax.net.ssl.SSLException;
 
 /**
  * PlanTech mobile : une fenêtre plein écran sur la version mobile du planning (adresse /mobile du serveur).
@@ -48,6 +52,8 @@ import java.io.ByteArrayOutputStream;
  * - Les liens hors serveur (Google Maps, Waze, téléphone, SMS…) s'ouvrent dans l'application Android correspondante.
  * - Sans réseau, la dernière version chargée de la page est réaffichée ; le planning vient de la copie
  *   enregistrée par l'appli (consultation seule jusqu'au retour du réseau).
+ * - HTTPS : le certificat du serveur doit être reconnu par le téléphone (certificat PlanTech installé une fois
+ *   dans les réglages, ou certificat du service informatique). Une erreur de certificat n'est jamais ignorée.
  */
 public class MainActivity extends Activity {
 
@@ -59,7 +65,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private View overlay;          // écran d'adresse du serveur ou écran d'erreur
-    private String server = "";    // ex. http://192.168.1.20:8000/
+    private String server = "";    // ex. https://192.168.1.20:8000/
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback netCb;
 
@@ -190,11 +196,22 @@ public class MainActivity extends Activity {
 
         @Override
         public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-            if (r.isForMainFrame()) showError(String.valueOf(e.getDescription()));
+            if (r.isForMainFrame()) showError(String.valueOf(e.getDescription()), false);
+        }
+
+        @Override
+        public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {
+            h.cancel(); // jamais « continuer quand même » : la connexion ne serait plus protégée
+            if (e.getUrl() == null || isServerUrl(Uri.parse(e.getUrl()))) showError(null, true);
         }
 
         @Override
         public void onPageFinished(WebView v, String url) {
+            // ancienne adresse en http:// renvoyée par le serveur vers https:// : on retient la nouvelle
+            if (url != null && url.startsWith("https://") && server.startsWith("http://") && isServerUrl(Uri.parse(url))) {
+                server = "https://" + server.substring("http://".length());
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_SERVER, server).apply();
+            }
             if (overlay != null && "error".equals(overlay.getTag()) && !"about:blank".equals(url)) {
                 // la page a fini par se charger
                 if (url.startsWith(server)) hideOverlay();
@@ -224,13 +241,13 @@ public class MainActivity extends Activity {
         box.addView(card);
         card.addView(title("PlanTech"));
         card.addView(text("Adresse du serveur du planning", 15, Color.parseColor("#334155"), true));
-        card.addView(text("Elle vous est donnée par le responsable du planning, par exemple 192.168.1.20:8000", 13, Color.parseColor("#64748B"), false));
+        card.addView(text("Elle vous est donnée par le responsable du planning, par exemple 192.168.1.20:8080", 13, Color.parseColor("#64748B"), false));
 
         EditText in = new EditText(this);
         in.setSingleLine(true);
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         in.setImeOptions(EditorInfo.IME_ACTION_GO);
-        in.setHint("192.168.1.20:8000");
+        in.setHint("192.168.1.20:8080");
         in.setText(server.isEmpty() ? "" : server.replaceAll("/$", ""));
         in.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         in.setTextColor(Color.parseColor("#0F172A"));
@@ -257,19 +274,33 @@ public class MainActivity extends Activity {
             card.addView(cancel, lp(dp(8), 0));
         }
 
+        Button cert = button("Télécharger le certificat PlanTech", false);
+        cert.setVisibility(View.GONE);
+        card.addView(cert, lp(dp(8), 0));
+        Button sec = button("Ouvrir les réglages de sécurité", false);
+        sec.setVisibility(View.GONE);
+        sec.setOnClickListener(x -> openSecuritySettings());
+        card.addView(sec, lp(dp(8), 0));
+
         View.OnClickListener test = v -> {
-            final String url = normalize(in.getText().toString());
-            if (url == null) { msg.setText("Adresse incomplète."); msg.setVisibility(View.VISIBLE); return; }
+            final String[] urls = candidates(in.getText().toString());
+            if (urls.length == 0) { msg.setText("Adresse incomplète."); msg.setVisibility(View.VISIBLE); return; }
             go.setEnabled(false); pb.setVisibility(View.VISIBLE); msg.setVisibility(View.GONE); force.setVisibility(View.GONE);
+            cert.setVisibility(View.GONE); sec.setVisibility(View.GONE);
             new Thread(() -> {
-                final String err = ping(url);
+                final Probe p = probe(urls);
                 runOnUiThread(() -> {
                     go.setEnabled(true); pb.setVisibility(View.GONE);
-                    if (err == null) { useServer(url); return; }
-                    msg.setText(err);
+                    if (p.error == null) { useServer(p.url); return; }
+                    msg.setText(p.error);
                     msg.setVisibility(View.VISIBLE);
                     force.setVisibility(View.VISIBLE);
-                    force.setOnClickListener(x -> useServer(url));
+                    force.setOnClickListener(x -> useServer(p.url));
+                    if (p.certificate) {
+                        cert.setVisibility(View.VISIBLE);
+                        cert.setOnClickListener(x -> openExternal(certificateUri(p.url)));
+                        sec.setVisibility(View.VISIBLE);
+                    }
                 });
             }).start();
         };
@@ -290,7 +321,7 @@ public class MainActivity extends Activity {
         loadApp();
     }
 
-    private void showError(String detail) {
+    private void showError(String detail, boolean certificate) {
         if (overlay != null && "setup".equals(overlay.getTag())) return;
         hideOverlay();
         LinearLayout box = column();
@@ -299,13 +330,26 @@ public class MainActivity extends Activity {
         box.setBackgroundColor(DARK);
         LinearLayout card = card();
         box.addView(card);
-        card.addView(title("Planning injoignable"));
-        card.addView(text("Le serveur " + Uri.parse(server).getAuthority() + " ne répond pas.", 15, Color.parseColor("#334155"), false));
-        card.addView(text("Vérifiez la connexion internet (ou le VPN de l'entreprise si vous êtes hors des locaux).", 14, Color.parseColor("#64748B"), false), lp(dp(6), 0));
+        if (certificate) {
+            card.addView(title("Certificat non reconnu"));
+            card.addView(text(CERT_HELP, 15, Color.parseColor("#334155"), false));
+        } else {
+            card.addView(title("Planning injoignable"));
+            card.addView(text("Le serveur " + Uri.parse(server).getAuthority() + " ne répond pas.", 15, Color.parseColor("#334155"), false));
+            card.addView(text("Vérifiez la connexion internet (ou le VPN de l'entreprise si vous êtes hors des locaux).", 14, Color.parseColor("#64748B"), false), lp(dp(6), 0));
+        }
         if (detail != null && !detail.isEmpty()) card.addView(text(detail, 12, Color.parseColor("#94A3B8"), false), lp(dp(6), 0));
         Button retry = button("Réessayer", true);
         retry.setOnClickListener(v -> loadApp());
         card.addView(retry, lp(dp(16), 0));
+        if (certificate) {
+            Button cert = button("Télécharger le certificat PlanTech", false);
+            cert.setOnClickListener(v -> openExternal(certificateUri(server)));
+            card.addView(cert, lp(dp(8), 0));
+            Button sec = button("Ouvrir les réglages de sécurité", false);
+            sec.setOnClickListener(v -> openSecuritySettings());
+            card.addView(sec, lp(dp(8), 0));
+        }
         Button change = button("Changer l'adresse du serveur", false);
         change.setOnClickListener(v -> showSetup(true));
         card.addView(change, lp(dp(8), 0));
@@ -332,24 +376,85 @@ public class MainActivity extends Activity {
         return u.getScheme().toLowerCase() + "://" + u.getEncodedAuthority() + path;
     }
 
-    /** null si l'adresse répond comme un serveur PlanTech, sinon le message à afficher. */
-    private static String ping(String base) {
+    private static final String CERT_HELP = "Le téléphone ne reconnaît pas encore le certificat du serveur du planning. "
+            + "À faire une seule fois : 1) touchez « Télécharger le certificat PlanTech » ; "
+            + "2) dans les réglages : Sécurité > Chiffrement et identifiants > Installer un certificat > Certificat CA, "
+            + "puis choisissez le fichier PlanTech-certificat.crt ; 3) revenez ici et touchez « Réessayer ». "
+            + "Si le service informatique a fourni le certificat, demandez-lui de l'installer.";
+
+    /** Adresses à essayer : celle tapée telle quelle, ou https:// puis http:// si rien n'est précisé. */
+    static String[] candidates(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (s.isEmpty()) return new String[0];
+        if (s.matches("(?i)^https?://.*")) {
+            String n = normalize(s);
+            return n == null ? new String[0] : new String[]{n};
+        }
+        String a = normalize("https://" + s), b = normalize("http://" + s);
+        return a == null || b == null ? new String[0] : new String[]{a, b};
+    }
+
+    /** Adresse de téléchargement du certificat (servie aussi en http, puisqu'il faut l'installer avant le https). */
+    private static Uri certificateUri(String base) {
+        Uri u = Uri.parse(base);
+        return Uri.parse("http://" + u.getEncodedAuthority() + "/certificat");
+    }
+
+    private void openSecuritySettings() {
+        try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); }
+        catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+    }
+
+    /** Résultat d'un essai de connexion : adresse retenue, message d'erreur (null si tout va bien). */
+    private static final class Probe {
+        String url;
+        String error;
+        boolean certificate;
+    }
+
+    private static Probe probe(String[] urls) {
+        Probe best = null;
+        for (String u : urls) {
+            Probe p = ping(u, 0);
+            if (p.error == null) return p;
+            if (best == null || (p.certificate && !best.certificate)) best = p; // l'erreur de certificat est la plus utile
+        }
+        return best;
+    }
+
+    /** Vérifie que l'adresse répond comme un serveur PlanTech (en suivant un renvoi de http vers https). */
+    private static Probe ping(String base, int depth) {
+        Probe p = new Probe();
+        p.url = base;
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(base + "api/ping").openConnection();
+            c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(6000);
             c.setReadTimeout(6000);
             int code = c.getResponseCode();
-            if (code != 200) return "Le serveur répond, mais ce n'est pas le planning (code " + code + ").";
+            if (code == 301 || code == 302 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                if (depth == 0 && loc != null && loc.toLowerCase().startsWith("https://")) {
+                    String n = normalize(loc.replaceAll("(?i)api/ping/?$", ""));
+                    if (n != null) return ping(n, 1);
+                }
+            }
+            if (code != 200) { p.error = "Le serveur répond, mais ce n'est pas le planning (code " + code + ")."; return p; }
             InputStream is = c.getInputStream();
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[2048];
             int n;
             while ((n = is.read(buf)) > 0 && bo.size() < 8192) bo.write(buf, 0, n);
-            if (!bo.toString("UTF-8").contains("\"mode\"")) return "Cette adresse ne correspond pas au serveur du planning.";
-            return null;
+            if (!bo.toString("UTF-8").contains("\"mode\"")) p.error = "Cette adresse ne correspond pas au serveur du planning.";
+            return p;
+        } catch (SSLException e) {
+            p.certificate = true;
+            p.error = CERT_HELP;
+            return p;
         } catch (Exception e) {
-            return "Impossible de joindre cette adresse. Vérifiez-la, ainsi que la connexion (Wi-Fi de l'entreprise ou VPN).";
+            p.error = "Impossible de joindre cette adresse. Vérifiez-la, ainsi que la connexion (Wi-Fi de l'entreprise ou VPN).";
+            return p;
         } finally {
             if (c != null) c.disconnect();
         }

@@ -7,7 +7,7 @@
 
   const App = {
     view: 'planning', cur: U.today(), edtTech: null, flashSet: new Map(), weather: null,
-    statPeriod: 'mois', statTech: '', adminTab: 'techniciens', adminYear: null,
+    statPeriod: 'mois', statTech: '', statCommune: '', statType: '', adminTab: 'techniciens', adminYear: null,
     histFilter: { q: '', kind: '', by: '' }, histLimit: 150, hlType: ''
   };
   G.App = App;
@@ -386,6 +386,16 @@
     },
     'stat-period': el => { App.statPeriod = el.dataset.p; App.writeHash(); App.render(); },
     'stats-csv': () => Views.statsCsv(),
+    // clic sur une commune, un type ou une case du tableau : filtre la page ; un 2e clic sur la même sélection l'enlève
+    'stat-cell': el => {
+      const c = el.dataset.c || '', t = el.dataset.t || '';
+      if (c && !t) App.statCommune = App.statCommune === c && !App.statType ? '' : c;
+      else if (!c && t) App.statType = App.statType === t && !App.statCommune ? '' : t;
+      else if (App.statCommune === c && App.statType === t) { App.statCommune = ''; App.statType = ''; } else { App.statCommune = c; App.statType = t; }
+      App.render();
+    },
+    'stat-clear': () => { App.statCommune = ''; App.statType = ''; App.render(); },
+    'stat-types': () => { App.adminTab = 'types'; App.go('admin'); },
     'hist-more': () => { App.histLimit += 200; App.render(); },
     'hist-older': async () => { try { const r = await Store.api('GET', 'log?offset=' + Store.db.log.length); const ids = new Set(Store.db.log.map(e => e.id)); Store.db.log = r.items.filter(e => !ids.has(e.id)).concat(Store.db.log); App.histLimit += r.items.length; App.render(); } catch (e) { UI.toast(e.message, 'error'); } },
     'admin-tab': el => { App.adminTab = el.dataset.tab; App.writeHash(); App.render({ anim: 'view' }); },
@@ -419,6 +429,8 @@
   };
   const CHANGE = {
     'stat-tech': el => { App.statTech = el.value; App.render(); },
+    'stat-commune': el => { App.statCommune = el.value; App.render(); },
+    'stat-type': el => { App.statType = el.value; App.render(); },
     'hist-kind': el => { App.histFilter.kind = el.value; App.render(); },
     'hist-by': el => { App.histFilter.by = el.value; App.render(); },
     'hol-am': el => { const h = U.clone(Store.db.settings.holidays); h.alsaceMoselle = el.checked; saveSettings({ holidays: h }, `Jours fériés Alsace-Moselle ${el.checked ? 'activés' : 'désactivés'}`); },
@@ -581,7 +593,8 @@
       if (u) App.start(); else App.showLogin();
     } catch (e) {
       console.error(e);
-      U.$('#boot').innerHTML = `<p style="color:#fca5a5">Erreur de démarrage : ${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">Réessayer</button>`;
+      U.$('#boot').innerHTML = `<p style="color:#fca5a5">Erreur de démarrage : ${esc(e.message)}</p><button class="btn primary" data-reload>Réessayer</button>`;
+      U.$('#boot [data-reload]').addEventListener('click', () => location.reload());
     }
   })();
 })(window);

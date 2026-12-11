@@ -13,6 +13,7 @@
   const IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && 'ontouchend' in document);
   const ANDROID = /Android/i.test(UA);
   const IN_APK = /PlanTechApp/i.test(UA);
+  const DEMO = !!G.PLANTECH_DEMO;  // démonstration en un seul fichier (données fictives, sans serveur)
 
   const M = { tab: 'jour', date: U.today(), techId: null, q: '', offline: false, cachedAt: null, installEvt: null, apk: null, lastPw: '', retryT: null };
   let prefs = {};
@@ -32,6 +33,7 @@
   const navTarget = o => fullAddr(o) + ', France';
   const telNum = p => String(p || '').replace(/[^\d+]/g, '');
   const vFor = (commune, oldV) => (commune ? Store.cityTag({ commune }).v : (oldV || ''));
+  const tyChip = (t, on) => `<button type="button" class="chip ty ${on ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}"><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`;
   const avatar = (t, cls) => `<span class="av ${cls || ''}" style="--c:${t && t.color ? t.color : '#94a3b8'}">${esc(U.initials(t ? t.name : '?'))}</span>`;
   const canEditRole = () => Store.can('edit');
   const isLive = () => !M.offline && Store.online !== false;
@@ -207,10 +209,25 @@
 
   /* ================================================================ liens externes : itinéraire, appel, SMS */
   function openExt(url) {
+    if (DEMO) return demoLink(url);
     // dans l'appli Android, le lien est confié au système (Google Maps, Waze, téléphone…)
     if (IN_APK || /^(tel|sms|geo|mailto):/i.test(url)) { location.href = url; return; }
     const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
+  }
+  // démo affichée dans une page hébergée : le lien est proposé tel quel, à toucher (ouverture hors de la page)
+  function demoLink(url) {
+    const tel = /^(tel|sms):/i.test(url);
+    const label = /^tel:/i.test(url) ? 'Appeler' : /^sms:/i.test(url) ? 'Écrire le SMS' : 'Ouvrir';
+    let shown = url; try { shown = decodeURIComponent(url); } catch (e) { /* */ }
+    const sh = sheet({
+      title: 'Lien externe', cls: 'confirm',
+      body: `<p class="muted sm">Démonstration : touchez le bouton pour ouvrir le lien.${tel ? ' Les appels et SMS ne marchent pas toujours depuis une page de démonstration.' : ''}</p>
+        <a class="btn primary block" href="${esc(url)}" target="_blank" rel="noopener">${U.ic(tel ? 'phone' : 'nav')} ${label}</a>
+        <p class="sm" style="word-break:break-all;margin-top:10px">${esc(shown)}</p>`,
+      foot: '<button type="button" class="btn ghost block" data-close>Fermer</button>'
+    });
+    const a = sh.el.querySelector('a.btn'); if (a) a.addEventListener('click', () => setTimeout(() => sh.close(), 300));
   }
   const NAV_APPS = [{ k: 'google', label: 'Google Maps' }, { k: 'waze', label: 'Waze' }].concat(IOS ? [{ k: 'apple', label: 'Plans (Apple)' }] : []);
   const navUrl = (app, q) => app === 'waze' ? 'https://waze.com/ul?q=' + encodeURIComponent(q) + '&navigate=yes'
@@ -283,7 +300,7 @@
     const b = [];
     if (M.offline) b.push(`<div class="bn off">${U.ic('wifi')}<span>Hors connexion — données du ${fmtAt(M.cachedAt)}. Consultation seule jusqu'au retour du réseau.</span></div>`);
     else if (Store.mode === 'server' && Store.online === false) b.push(`<div class="bn off">${U.ic('wifi')}<span>Connexion perdue — reconnexion en cours…</span></div>`);
-    if (Store.mode === 'local') b.push(`<div class="bn loc">${U.ic('alert')}<span>Mode démo : données enregistrées sur cet appareil uniquement.</span></div>`);
+    if (Store.mode === 'local') b.push(`<div class="bn loc">${U.ic('alert')}<span>${DEMO ? 'Démonstration : rendez-vous fictifs, modifications gardées sur cet appareil uniquement.' : 'Mode démo : données enregistrées sur cet appareil uniquement.'}</span></div>`);
     $('#banners').innerHTML = b.join('');
   }
   function renderNav() {
@@ -445,13 +462,14 @@
       <section class="card" id="inst">${installHtml()}</section>
       <section class="card links">
         <button type="button" data-act="password">${U.ic('key')}<span>Changer mon mot de passe</span>${U.ic('chev-r')}</button>
-        <a href="index.html">${U.ic('grid')}<span>Version ordinateur</span>${U.ic('chev-r')}</a>
+        ${DEMO ? '' : `<a href="index.html">${U.ic('grid')}<span>Version ordinateur</span>${U.ic('chev-r')}</a>`}
         <button type="button" data-act="logout" class="danger">${U.ic('logout')}<span>Se déconnecter</span></button>
       </section>
       <p class="muted sm center">PlanTech mobile${Store.db.settings.company ? ' · ' + esc(Store.db.settings.company) : ''}</p>`;
   }
   function installHtml() {
     const standalone = (G.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    if (DEMO) return `<h3>${U.ic('download')} Installer pour de vrai</h3><p class="muted sm">Ceci est une démonstration avec des données fictives. Avec le serveur du planning : ouvrez son adresse suivie de <b>/mobile</b>. Sur iPhone, dans Safari, touchez <b>Partager</b> puis <b>Sur l'écran d'accueil</b>. Sur Android, installez l'application (APK) depuis cet onglet.</p>`;
     if (IN_APK) {
       const A = G.PlanTechAndroid, v = A && A.version ? A.version() : '';
       return `<h3>Application</h3><p class="ok">${U.ic('check')} Application Android installée${v ? ' (version ' + esc(v) + ')' : ''}.</p>
@@ -637,7 +655,7 @@
       <label class="fl"><span>Nom du client / site</span><input name="name" class="up" value="${esc(it.name)}" maxlength="60" autocapitalize="characters" placeholder="ex. MULLER"></label>
       <label class="fl"><span>Adresse (n° et rue)</span><input name="address" class="up" value="${esc(it.address)}" maxlength="90" autocapitalize="characters" placeholder="ex. 12 RUE DES VOSGES"></label>
       ${communeField(it.commune)}
-      <div class="fl"><span>Type d'intervention</span><div class="chips ty">${s.types.map(t => `<button type="button" class="chip ty ${it.type === t.code ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}"><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`).join('')}</div></div>
+      <div class="fl"><span>Type d'intervention</span><div class="chips ty">${s.types.map(t => tyChip(t, it.type === t.code)).join('')}${Store.typeNewBtn('chip ty')}</div>${Store.typeAdderHtml()}</div>
       <label class="fl"><span>Téléphone du client</span><input name="phone" type="tel" inputmode="tel" value="${esc(it.phone || '')}" maxlength="30" placeholder="06 …"></label>
       <label class="fl"><span>N° de dossier / référence</span><input name="ref" value="${esc(it.ref || '')}" maxlength="40"></label>
       <label class="fl"><span>Notes</span><textarea name="notes" rows="3" maxlength="1500" placeholder="Accès, code portail, matériel…">${esc(it.notes || '')}</textarea></label>
@@ -695,7 +713,10 @@
           if (i >= 0) { if (it.techIds.length === 1) return UI.toast('Il faut au moins un technicien', 'warn'); it.techIds.splice(i, 1); } else it.techIds.push(id);
           b.classList.toggle('on', it.techIds.includes(id)); drawSlots();
         }));
-        $$('[data-ty]', el).forEach(b => b.addEventListener('click', () => { it.type = b.dataset.ty; $$('[data-ty]', el).forEach(x => x.classList.toggle('on', x === b)); }));
+        const tp = el.querySelector('.chips.ty');
+        const pickType = code => { it.type = code; $$('[data-ty]', tp).forEach(x => x.classList.toggle('on', x.dataset.ty === code)); };
+        tp.addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) pickType(b.dataset.ty); });
+        Store.bindTypeAdder(el, t => { tp.querySelector('[data-ty-new]').insertAdjacentHTML('beforebegin', tyChip(t, false)); pickType(t.code); }, UI.toast);
         $$('[data-st]', el).forEach(b => b.addEventListener('click', () => { it.status = b.dataset.st; $$('[data-st]', el).forEach(x => x.classList.toggle('on', x === b)); }));
         const urg = el.querySelector('[data-f="urg"]'), pro = el.querySelector('[data-f="pro"]');
         urg.addEventListener('click', () => { it.urgent = !it.urgent; urg.classList.toggle('on', it.urgent); });
@@ -803,7 +824,7 @@
       sub: forced ? 'Première connexion : le mot de passe de départ doit être remplacé.' : '',
       body: `<form class="mf" autocomplete="off">
         ${askOld ? '<label class="fl"><span>Mot de passe actuel</span><input name="old" type="password" autocomplete="current-password" required></label>' : ''}
-        <label class="fl"><span>Nouveau mot de passe <small>(4 caractères minimum)</small></span><input name="nw" type="password" autocomplete="new-password" required minlength="4"></label>
+        <label class="fl"><span>Nouveau mot de passe <small>(8 caractères minimum)</small></span><input name="nw" type="password" autocomplete="new-password" required minlength="8"></label>
         <label class="fl"><span>Confirmer</span><input name="nw2" type="password" autocomplete="new-password" required></label>
         <p class="lg-err" hidden></p></form>`,
       foot: `${forced ? '' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}<button type="button" class="btn primary" data-save>${U.ic('check')} Enregistrer</button>`,
@@ -812,7 +833,7 @@
         const save = async () => {
           const old = askOld ? f.elements.old.value : M.lastPw, nw = f.elements.nw.value, nw2 = f.elements.nw2.value;
           err.hidden = true;
-          if (nw.length < 4) { err.textContent = 'Le mot de passe doit contenir au moins 4 caractères.'; err.hidden = false; return; }
+          if (nw.length < 8) { err.textContent = 'Le mot de passe doit contenir au moins 8 caractères.'; err.hidden = false; return; }
           if (nw !== nw2) { err.textContent = 'Les deux mots de passe ne sont pas identiques.'; err.hidden = false; return; }
           try { await Store.changePassword(old, nw); M.lastPw = ''; api.close(); UI.toast('Mot de passe modifié', 'success'); render(); }
           catch (e) { err.textContent = e.message || 'Erreur'; err.hidden = false; }
@@ -993,7 +1014,7 @@
     mine = mySnapshot();
     render();
     if (Store.mode === 'server' && !M.offline) { saveCache(); checkApk(); }
-    if (Store.user.mustChange && !M.offline) setTimeout(() => passwordSheet(true), 300);
+    if (Store.user.mustChange && !M.offline && !DEMO) setTimeout(() => passwordSheet(true), 300);
   }
 
   async function showLogin(msg) {
@@ -1006,6 +1027,7 @@
     L.innerHTML = `<div class="lg-card">
       <div class="lg-logo"><img src="assets/icon.svg" alt=""><div><b>PlanTech</b><small>Planning terrain${co ? ' · ' + esc(co) : ''}</small></div></div>
       ${msg ? `<p class="lg-msg">${esc(msg)}</p>` : ''}
+      ${DEMO ? '<p class="lg-msg">Démonstration avec des rendez-vous fictifs. Touchez <b>Antonin</b> (planificateur, peut prendre des RDV) ou <b>José</b> (prestataire, consultation seule). Mot de passe : <b>planning</b>.</p>' : ''}
       ${profiles.length ? `<div class="lg-prof">${profiles.map(p => `<button type="button" data-u="${esc(p.username)}"><span class="av" style="--c:${p.color || '#6366f1'}">${esc(U.initials(p.name))}</span><small>${esc(p.name)}</small></button>`).join('')}</div>` : ''}
       <form class="mf" autocomplete="on">
         <label class="fl"><span>Identifiant</span><input name="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
@@ -1013,13 +1035,18 @@
         <p class="lg-err" hidden></p>
         <button class="btn primary block big" type="submit">Se connecter</button>
       </form>
-      <p class="lg-foot">${Store.mode === 'server' ? 'Serveur du planning' : 'Mode démo — données sur cet appareil'} · <a href="index.html">Version ordinateur</a></p>
+      <p class="lg-foot">${DEMO ? 'Démonstration — données fictives sur cet appareil' : `${Store.mode === 'server' ? 'Serveur du planning' : 'Mode démo — données sur cet appareil'} · <a href="index.html">Version ordinateur</a>`}</p>
     </div>`;
     const f = L.querySelector('form'), err = L.querySelector('.lg-err');
     $$('[data-u]', L).forEach(b => b.addEventListener('click', () => { f.elements.u.value = b.dataset.u; $$('[data-u]', L).forEach(x => x.classList.toggle('on', x === b)); f.elements.p.focus(); }));
-    f.addEventListener('submit', async e => {
-      e.preventDefault();
-      const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; err.hidden = true;
+    const btn = f.querySelector('button[type="submit"]');
+    // le clic suffit (la touche Entrée « clique » aussi le bouton) : marche même là où l'envoi de formulaire est bloqué
+    btn.addEventListener('click', e => { e.preventDefault(); doLogin(); });
+    f.addEventListener('submit', e => { e.preventDefault(); doLogin(); });
+    async function doLogin() {
+      if (btn.disabled) return;
+      if (!f.reportValidity()) return;
+      btn.disabled = true; err.hidden = true;
       try {
         try { localStorage.removeItem(LS_CACHE); } catch (_) { /* */ }
         await Store.login(f.elements.u.value.trim(), f.elements.p.value, true);
@@ -1029,14 +1056,15 @@
         err.textContent = ex.status === 0 ? 'Serveur injoignable : vérifiez la connexion internet (ou le VPN).' : (ex.message || 'Connexion impossible');
         err.hidden = false; btn.disabled = false;
       }
-    });
+    }
   }
   function showUnreachable() {
     $('#app').hidden = true;
     const L = $('#login'); L.hidden = false;
     L.innerHTML = `<div class="lg-card center"><div class="lg-logo"><img src="assets/icon.svg" alt=""><div><b>PlanTech</b><small>Planning terrain</small></div></div>
       <div class="empty">${U.ic('wifi')}<b>Serveur du planning injoignable</b><small>Vérifiez la connexion internet du téléphone, ou le VPN de l'entreprise si vous êtes hors du bureau.</small></div>
-      <button type="button" class="btn primary block big" onclick="location.reload()">${U.ic('refresh')} Réessayer</button></div>`;
+      <button type="button" class="btn primary block big" data-reload>${U.ic('refresh')} Réessayer</button></div>`;
+    L.querySelector('[data-reload]').addEventListener('click', () => location.reload());
   }
   function logout() {
     Store.logout();
@@ -1062,15 +1090,15 @@
   setInterval(() => { if (Store.user && !$('#app').hidden && M.tab === 'jour' && M.date === U.today()) render(); }, 60000);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); M.installEvt = e; if (M.tab === 'plus') render(); });
   window.addEventListener('beforeunload', () => { if (Store.mode === 'local') Store.saveLocalNow(); });
-  if ('serviceWorker' in navigator && G.isSecureContext && /^https?:$/.test(location.protocol)) {
+  if (!DEMO && 'serviceWorker' in navigator && G.isSecureContext && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js', { scope: './mobile' }).catch(() => { /* facultatif */ });
   }
 
   (async function boot() {
     applyTheme();
     try {
-      const mode = await Store.detect();
-      if (mode === 'local' && /^https?:$/.test(location.protocol)) {
+      const mode = DEMO ? (Store.mode = 'local') : await Store.detect();
+      if (mode === 'local' && !DEMO && /^https?:$/.test(location.protocol)) {
         // page servie par le serveur du planning, mais il ne répond plus (pas de réseau) : dernières données connues
         hideBoot();
         if (loadCache()) { startRetry(); return start(); }
@@ -1085,7 +1113,10 @@
     } catch (e) {
       console.error(e);
       const b = $('#boot');
-      if (b) b.innerHTML = `<p>Erreur de démarrage : ${esc(e.message)}</p><button type="button" class="btn primary" onclick="location.reload()">Réessayer</button>`;
+      if (b) {
+        b.innerHTML = `<p>Erreur de démarrage : ${esc(e.message)}</p><button type="button" class="btn primary" data-reload>Réessayer</button>`;
+        b.querySelector('[data-reload]').addEventListener('click', () => location.reload());
+      }
     }
   })();
 

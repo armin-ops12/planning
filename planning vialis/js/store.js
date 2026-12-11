@@ -168,7 +168,7 @@
     Store.user = null; Store.token = null; Store.undoStack = []; Store.redoStack = [];
   };
   Store.changePassword = async (oldPw, newPw, userId) => {
-    if (String(newPw).length < 4) throw new Error('Le mot de passe doit contenir au moins 4 caractères');
+    if (String(newPw).length < 8) throw new Error('Le mot de passe doit contenir au moins 8 caractères');
     if (Store.mode === 'server') {
       const r = await Store.api('POST', 'password', { old: oldPw, new: newPw, userId });
       if (r.token) { Store.token = r.token; const store = localStorage.getItem(LS_SESSION) ? localStorage : sessionStorage; store.setItem(LS_SESSION, JSON.stringify({ token: r.token })); Store.connect(); }
@@ -320,7 +320,7 @@
       const uname = U.norm(data.username).replace(/\s+/g, '');
       if (!uname) throw new Error('Identifiant invalide');
       if (Store.db.users.some(u => U.norm(u.username) === uname)) throw new Error('Cet identifiant existe déjà');
-      if (String(data.password || '').length < 4) throw new Error('Mot de passe trop court (4 caractères minimum)');
+      if (String(data.password || '').length < 8) throw new Error('Mot de passe trop court (8 caractères minimum)');
       Store.db.users.push({ id: U.uid('u'), username: uname, name: data.name || uname, role: data.role, techId: data.techId || null, color: data.color || '#6366f1', pass: U.hashLocal(data.password), mustChange: true });
       Store.pushLog({ kind: 'user', text: `Compte créé : ${data.name || uname} (${data.role})` });
       Store.saveLocal(); Store.emit('users');
@@ -418,6 +418,57 @@
   const S = () => Store.db.settings;
   Store.type = code => S().types.find(t => t.code === code) || { code: code || '?', label: code || 'Sans type', color: '#94a3b8' };
   Store.decoType = code => S().decoTypes.find(t => t.code === code) || { code, label: code || '—', short: code || '—', color: '#94a3b8' };
+  /* ---------------------------------------------------------------- nouveau type d'intervention (administrateur, depuis une fiche) */
+  Store.TYPE_CODE = /^[A-Z0-9][A-Z0-9+-]{0,5}$/;
+  const TYPE_COLORS = ['#0ea5e9', '#22c55e', '#eab308', '#ef4444', '#a855f7', '#f43f5e', '#0d9488', '#7c3aed', '#ca8a04', '#2563eb', '#db2777', '#65a30d', '#ea580c', '#475569'];
+  /** couleur proposée : la première de la palette qu'aucun type n'utilise encore */
+  Store.freeTypeColor = () => { const used = new Set(S().types.map(t => String(t.color).toLowerCase())); return TYPE_COLORS.find(c => !used.has(c)) || TYPE_COLORS[S().types.length % TYPE_COLORS.length]; };
+  /** ajoute un type (code court en majuscules, unique) ; renvoie le code créé, ou lève une erreur lisible */
+  Store.addType = async (code, label, color) => {
+    code = String(code || '').trim().toUpperCase(); label = String(label || '').trim().slice(0, 40);
+    if (!Store.can('admin')) throw new Error('Seul un administrateur peut créer un type');
+    if (!Store.TYPE_CODE.test(code)) throw new Error('Code : 1 à 6 lettres ou chiffres, ex. FIB');
+    const dup = S().types.find(t => t.code === code);
+    if (dup) throw new Error(`Le code ${code} existe déjà (${dup.label})`);
+    const next = U.clone(S());
+    next.types = next.types.concat({ code, label: label || code, color: /^#[0-9a-f]{6}$/i.test(color || '') ? color : Store.freeTypeColor() });
+    const ok = await Store.commit([{ op: 'set', col: 'settings', item: next }], { log: { kind: 'settings', text: `Nouveau type d'intervention : ${code} — ${label || code}` } });
+    if (!ok) throw new Error("Le type n'a pas pu être enregistré");
+    return code;
+  };
+  /** bouton « + Nouveau » à placer en fin de liste des types d'une fiche (administrateur seulement) */
+  Store.typeNewBtn = cls => Store.can('admin') ? `<button type="button" class="${cls} ty-new" data-ty-new title="Créer un nouveau type d'intervention">${U.ic('plus')}<b>Nouveau</b><small>type</small></button>` : '';
+  /** petit formulaire de création, caché tant qu'on n'a pas cliqué sur « + Nouveau » */
+  Store.typeAdderHtml = () => Store.can('admin') ? `<div class="ty-add" hidden>
+      <input name="tyCode" maxlength="6" placeholder="Code (ex. FIB)" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Code du nouveau type">
+      <input name="tyLabel" maxlength="40" placeholder="Libellé (ex. Fibre optique)" autocomplete="off" aria-label="Libellé du nouveau type">
+      <input type="color" name="tyColor" value="${Store.freeTypeColor()}" aria-label="Couleur du nouveau type">
+      <span class="ty-add-b"><button type="button" class="btn sm primary" data-ty-save>Créer le type</button><button type="button" class="btn sm ghost" data-ty-cancel>Annuler</button></span>
+      <small class="ty-add-msg" role="alert"></small></div>` : '';
+  /** branche le formulaire : onCreated(type) reçoit le type créé, pour l'ajouter à la liste et le sélectionner */
+  Store.bindTypeAdder = (root, onCreated, toast) => {
+    const box = root.querySelector('.ty-add'), plus = root.querySelector('[data-ty-new]');
+    if (!box || !plus) return;
+    const code = box.querySelector('[name="tyCode"]'), lab = box.querySelector('[name="tyLabel"]'), col = box.querySelector('[name="tyColor"]');
+    const msg = box.querySelector('.ty-add-msg'), save = box.querySelector('[data-ty-save]');
+    const show = on => { box.hidden = !on; plus.classList.toggle('on', on); if (on) { msg.textContent = ''; code.focus(); } };
+    plus.addEventListener('click', () => show(box.hidden));
+    box.querySelector('[data-ty-cancel]').addEventListener('click', () => show(false));
+    code.addEventListener('input', () => { const v = code.value.toUpperCase().replace(/[^A-Z0-9+-]/g, ''); if (v !== code.value) code.value = v; });
+    const go = async () => {
+      if (save.disabled) return;
+      save.disabled = true; msg.textContent = '';
+      try {
+        const c = await Store.addType(code.value, lab.value, col.value);
+        code.value = ''; lab.value = ''; col.value = Store.freeTypeColor(); show(false);
+        onCreated(Store.type(c));
+        if (toast) toast(`Type « ${c} » créé : il est disponible pour tout le monde`, 'success');
+      } catch (e) { msg.textContent = e.message; }
+      finally { save.disabled = false; }
+    };
+    save.addEventListener('click', go);
+    [code, lab].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }));
+  };
   // anciens statuts retirés de la liste : les rendez-vous qui les portent gardent leur apparence
   const LEGACY_STATUS = { valide: { code: 'valide', label: 'Validé (ancien)', color: '#5ee08a' }, reporte: { code: 'reporte', label: 'À reporter (ancien)', color: '#fdba74' }, annule: { code: 'annule', label: 'Annulé (ancien)', color: '#cbd5e1' } };
   Store.status = code => S().statuses.find(s => s.code === code) || LEGACY_STATUS[code] || S().statuses.find(s => s.code === (S().defaultStatus || 'planifie')) || S().statuses[0];
@@ -432,6 +483,15 @@
   };
   Store.communeLetter = c => String(c.letter || U.abbr3(c.name).charAt(0) || '').toUpperCase();
   Store.mainByLetter = v => Store.mainCommunes().find(c => Store.communeLetter(c) === String(v || '').toUpperCase()) || null;
+  /** regroupement pour les statistiques : nom de la commune principale, OTHER_COMMUNES (autre village) ou NO_COMMUNE (non renseignée) */
+  Store.OTHER_COMMUNES = '__autres__';
+  Store.NO_COMMUNE = '__vide__';
+  Store.communeGroup = o => {
+    const c = String(o.commune || '').trim();
+    const m = c ? Store.mainCommune(c) : Store.mainByLetter(o.v);
+    return m ? m.name : c ? Store.OTHER_COMMUNES : Store.NO_COMMUNE;
+  };
+  Store.communeGroupLabel = k => k === Store.OTHER_COMMUNES ? 'Autres villages' : k === Store.NO_COMMUNE ? 'Commune non renseignée' : k;
   /** ce qu'affiche une ligne du planning : la lettre V (communes principales) OU les 3 lettres (autres villages), jamais les deux */
   Store.cityTag = o => {
     const c = String(o.commune || '').trim();
