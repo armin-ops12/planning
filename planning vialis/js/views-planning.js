@@ -49,7 +49,8 @@
         ${duo ? `<div class="d-duo">${U.ic('users')} avec ${esc(partners.map(p => p.name).join(', '))}</div>` : ''}
         ${it.notes && span > 1 ? `<div class="d-notes">${esc(it.notes)}</div>` : ''}`;
     } else {
-      inner = `<div class="e-time">${U.tl(it.time)} – ${U.tl(end)}</div>
+      // rendez-vous d'un seul créneau : le type passe à droite de l'heure pour laisser la place à l'adresse
+      inner = `<div class="e-top"><span class="e-time">${U.tl(it.time)} – ${U.tl(end)}</span><span class="e-tch">${duo ? `<span class="e-duo-i" data-tip="Duo avec ${esc(partners.map(p => p.name).join(', '))}">${U.ic('users')}</span>` : ''}${typeChip(it.type, true)}</span></div>
         <div class="e-name">${esc(it.name || it.address)}</div>
         <div class="e-addr">${esc(it.address)}${it.commune ? ' · ' + esc(it.commune) : ''}</div>
         <div class="e-foot">${typeChip(it.type, true)}<span class="e-lbl">${esc(ty.label)}</span>${duo ? `<span class="e-duo">${U.ic('users')}${partners.map(p => esc(p.name)).join(', ')}</span>` : ''}</div>`;
