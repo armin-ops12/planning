@@ -157,9 +157,10 @@
   };
 
   /* ---------------------------------------------------------------- éditeur de lignes générique */
-  function rowsEditor(key, rows, cols, addLabel) {
-    const row = r => `<div class="re-row">${cols.map(c => c.type === 'color' ? colorField(c.k, r[c.k] || '#94a3b8') : `<input class="inp" name="${c.k}" value="${esc(r[c.k] == null ? '' : r[c.k])}" placeholder="${esc(c.ph || '')}" style="${c.w ? `width:${c.w}` : ''}" ${c.lock && r._lock ? 'readonly' : ''} maxlength="${c.max || 40}">`).join('')}<button type="button" class="btn icon sm ghost" data-re-del>${U.ic('trash')}</button></div>`;
-    return `<div class="re" data-re="${key}"><div class="re-h">${cols.map(c => `<span style="${c.w ? `width:${c.w}` : ''}">${c.label}</span>`).join('')}<span></span></div>
+  /** badge (facultatif) : html affiché en bout de ligne, ex. nombre de rendez-vous qui utilisent ce type */
+  function rowsEditor(key, rows, cols, addLabel, badge) {
+    const row = r => `<div class="re-row">${cols.map(c => c.type === 'color' ? colorField(c.k, r[c.k] || '#94a3b8') : `<input class="inp" name="${c.k}" value="${esc(r[c.k] == null ? '' : r[c.k])}" placeholder="${esc(c.ph || '')}" style="${c.w ? `width:${c.w}` : ''}" ${c.lock && r._lock ? 'readonly' : ''} maxlength="${c.max || 40}">`).join('')}${badge ? `<span class="re-badge">${badge(r)}</span>` : ''}<button type="button" class="btn icon sm ghost" data-re-del>${U.ic('trash')}</button></div>`;
+    return `<div class="re" data-re="${key}"><div class="re-h">${cols.map(c => `<span style="${c.w ? `width:${c.w}` : ''}">${c.label}</span>`).join('')}${badge ? '<span class="re-badge">Utilisation</span>' : ''}<span></span></div>
       <div class="re-body">${rows.map(row).join('')}</div>
       <template>${row({})}</template>
       <button type="button" class="btn sm ghost" data-re-add>${U.ic('plus')} ${addLabel || 'Ajouter'}</button></div>`;
@@ -177,8 +178,10 @@
   /* ---------------------------------------------------------------- types */
   function tabTypes() {
     const s = Store.db.settings;
-    return `<div class="ad-head"><div><h3>Types d'intervention</h3><p class="muted">Code court affiché dans la colonne « Type », libellé complet et couleur. Les libellés marqués du seul code sont à compléter selon vos usages.</p></div></div>
-      ${rowsEditor('types', s.types, [{ k: 'code', label: 'Code', w: '90px', max: 6, ph: 'RAC' }, { k: 'label', label: 'Libellé', ph: 'Raccordement' }, { k: 'color', label: 'Couleur', type: 'color' }], 'Ajouter un type')}
+    const used = {}; Store.db.interventions.forEach(i => { used[i.type] = (used[i.type] || 0) + 1; });
+    const useBadge = r => !r.code ? '<i class="pill">nouveau</i>' : used[r.code] ? `<i class="pill">${used[r.code]} rdv</i>` : '<i class="pill muted">aucun rdv</i>';
+    return `<div class="ad-head"><div><h3>Types d'intervention</h3><p class="muted">Créez vos propres types avec « Ajouter un type » (ou « + Nouveau » directement dans la fiche d'un rendez-vous). Code court affiché dans la colonne « Type » (6 caractères maximum), libellé complet et couleur. Chaque type apparaît aussitôt dans les statistiques, par commune et par technicien.</p></div></div>
+      ${rowsEditor('types', s.types, [{ k: 'code', label: 'Code', w: '90px', max: 6, ph: 'RAC' }, { k: 'label', label: 'Libellé', ph: 'Raccordement' }, { k: 'color', label: 'Couleur', type: 'color' }], 'Ajouter un type', useBadge)}
       <div class="ad-head sub"><div><h3>Types Déco / Reco / Autre</h3><p class="muted">Liste proposée dans la colonne Déco/Reco (déco, avisé, filtre −, filtre +, impayé, reconnexion).</p></div></div>
       ${rowsEditor('decoTypes', s.decoTypes, [{ k: 'code', label: 'Code', w: '110px', max: 12 }, { k: 'short', label: 'Affiché', w: '110px', max: 8 }, { k: 'label', label: 'Libellé' }, { k: 'color', label: 'Couleur', type: 'color' }], 'Ajouter')}
       <div class="ad-save"><button class="btn primary" data-action="save-types">${U.ic('check')} Enregistrer les types</button></div>`;
@@ -188,6 +191,11 @@
     const decoTypes = readRows(el, 'decoTypes').filter(r => r.code).map(r => ({ code: r.code.toUpperCase(), short: r.short || r.code.toUpperCase(), label: r.label || r.code, color: r.color }));
     if (!types.length || !decoTypes.length) return UI.toast('Il faut au moins un type dans chaque liste', 'warn');
     if (new Set(types.map(t => t.code)).size !== types.length) return UI.toast('Deux types ont le même code', 'warn');
+    const bad = types.find(t => !Store.TYPE_CODE.test(t.code) && !Store.db.settings.types.some(x => x.code === t.code)); // les anciens codes restent acceptés
+    if (bad) return UI.toast(`Code « ${bad.code} » : lettres, chiffres, + ou - seulement (6 caractères maximum)`, 'warn');
+    // un type retiré (ou dont le code a changé) qui sert encore : prévenir avant d'enregistrer
+    const gone = Store.db.settings.types.filter(t => !types.some(x => x.code === t.code)).map(t => ({ t, n: Store.db.interventions.filter(i => i.type === t.code).length })).filter(x => x.n);
+    if (gone.length && !(await UI.confirm(`${gone.map(x => `<b>${esc(x.t.code)}</b> (${esc(x.t.label)}) : ${x.n} rendez-vous`).join('<br>')}<br><br>Ces rendez-vous garderont leur code, mais il s'affichera en gris et comptera dans « Autres codes » des statistiques. Enregistrer quand même ?`, { ok: 'Enregistrer quand même' }))) return;
     await saveSettings({ types, decoTypes }, "Types d'intervention modifiés");
   };
 

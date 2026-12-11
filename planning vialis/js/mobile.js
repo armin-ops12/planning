@@ -33,6 +33,7 @@
   const navTarget = o => fullAddr(o) + ', France';
   const telNum = p => String(p || '').replace(/[^\d+]/g, '');
   const vFor = (commune, oldV) => (commune ? Store.cityTag({ commune }).v : (oldV || ''));
+  const tyChip = (t, on) => `<button type="button" class="chip ty ${on ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}"><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`;
   const avatar = (t, cls) => `<span class="av ${cls || ''}" style="--c:${t && t.color ? t.color : '#94a3b8'}">${esc(U.initials(t ? t.name : '?'))}</span>`;
   const canEditRole = () => Store.can('edit');
   const isLive = () => !M.offline && Store.online !== false;
@@ -654,7 +655,7 @@
       <label class="fl"><span>Nom du client / site</span><input name="name" class="up" value="${esc(it.name)}" maxlength="60" autocapitalize="characters" placeholder="ex. MULLER"></label>
       <label class="fl"><span>Adresse (n° et rue)</span><input name="address" class="up" value="${esc(it.address)}" maxlength="90" autocapitalize="characters" placeholder="ex. 12 RUE DES VOSGES"></label>
       ${communeField(it.commune)}
-      <div class="fl"><span>Type d'intervention</span><div class="chips ty">${s.types.map(t => `<button type="button" class="chip ty ${it.type === t.code ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}"><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`).join('')}</div></div>
+      <div class="fl"><span>Type d'intervention</span><div class="chips ty">${s.types.map(t => tyChip(t, it.type === t.code)).join('')}${Store.typeNewBtn('chip ty')}</div>${Store.typeAdderHtml()}</div>
       <label class="fl"><span>Téléphone du client</span><input name="phone" type="tel" inputmode="tel" value="${esc(it.phone || '')}" maxlength="30" placeholder="06 …"></label>
       <label class="fl"><span>N° de dossier / référence</span><input name="ref" value="${esc(it.ref || '')}" maxlength="40"></label>
       <label class="fl"><span>Notes</span><textarea name="notes" rows="3" maxlength="1500" placeholder="Accès, code portail, matériel…">${esc(it.notes || '')}</textarea></label>
@@ -712,7 +713,10 @@
           if (i >= 0) { if (it.techIds.length === 1) return UI.toast('Il faut au moins un technicien', 'warn'); it.techIds.splice(i, 1); } else it.techIds.push(id);
           b.classList.toggle('on', it.techIds.includes(id)); drawSlots();
         }));
-        $$('[data-ty]', el).forEach(b => b.addEventListener('click', () => { it.type = b.dataset.ty; $$('[data-ty]', el).forEach(x => x.classList.toggle('on', x === b)); }));
+        const tp = el.querySelector('.chips.ty');
+        const pickType = code => { it.type = code; $$('[data-ty]', tp).forEach(x => x.classList.toggle('on', x.dataset.ty === code)); };
+        tp.addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) pickType(b.dataset.ty); });
+        Store.bindTypeAdder(el, t => { tp.querySelector('[data-ty-new]').insertAdjacentHTML('beforebegin', tyChip(t, false)); pickType(t.code); }, UI.toast);
         $$('[data-st]', el).forEach(b => b.addEventListener('click', () => { it.status = b.dataset.st; $$('[data-st]', el).forEach(x => x.classList.toggle('on', x === b)); }));
         const urg = el.querySelector('[data-f="urg"]'), pro = el.querySelector('[data-f="pro"]');
         urg.addEventListener('click', () => { it.urgent = !it.urgent; urg.classList.toggle('on', it.urgent); });

@@ -84,7 +84,7 @@ Pour ajouter ou modifier des techniciens et des comptes : **Administration → T
 | Jour | `2` | une colonne par technicien, pratique pour répartir les rendez-vous |
 | Emploi du temps | `3` | la semaine d'un technicien, façon ENT / « mon bureau numérique » (liste agenda sur téléphone) |
 | Mois | `4` | le calendrier du mois, avec les numéros de semaine et les jours fériés |
-| Statistiques | `5` | volumes par type, par technicien et par statut, évolution, charge par créneau |
+| Statistiques | `5` | volumes par commune, par type, par technicien et par statut, évolution, charge par créneau (voir plus bas) |
 | Historique | `6` | qui a modifié quoi et quand |
 | Administration | `7` | paramètres (réservée à l'administrateur) |
 
@@ -105,6 +105,29 @@ Pour ajouter ou modifier des techniciens et des comptes : **Administration → T
 - **Commune :** menu déroulant Colmar, Ingersheim, Turckheim, Horbourg, Sundhoffen, ou « Autre village… » pour écrire le nom soi-même.
   - Pour ces 5 communes, la lettre s'affiche dans la colonne **V** (C = Colmar, I = Ingersheim, T = Turckheim, H = Horbourg, S = Sundhoffen), sans répéter « COL ».
   - Pour un autre village, ses 3 premières lettres s'affichent après l'adresse (par exemple WIN, EGU).
+
+### Types d'intervention personnalisés
+
+Vous pouvez créer vos propres types (par exemple `FIB` « Pose d'une fibre ») :
+
+- **depuis la fiche d'un rendez-vous** : bouton **+ Nouveau** au bout de la liste des types. On saisit un code (6 lettres ou chiffres maximum), un libellé et une couleur, puis **Créer le type**. Le nouveau type est aussitôt sélectionné dans la fiche, sur ordinateur comme sur téléphone ;
+- **depuis Administration → Types d'intervention** : bouton **Ajouter un type**. Cet écran montre aussi combien de rendez-vous utilisent chaque type.
+
+Un nouveau type est disponible tout de suite pour toute l'équipe (mise à jour en temps réel) et apparaît dans les statistiques. La création de types est réservée à l'**administrateur** : les planificateurs ne voient pas le bouton, et le serveur refuse la modification s'ils essaient quand même.
+
+Si vous supprimez un type qui sert encore, l'application prévient avant d'enregistrer : les rendez-vous concernés gardent leur code, mais il s'affiche en gris et compte dans « Autres codes ».
+
+### Statistiques par commune
+
+L'écran **Statistiques** commence par un bloc **Par commune et type d'intervention** :
+
+- une **tuile par commune principale** (Colmar, Ingersheim, Turckheim, Horbourg, Sundhoffen), plus « Autres villages », avec le nombre de rendez-vous et les types les plus fréquents ;
+- un **tableau commune × type** : par exemple, la case Colmar / RAC donne le nombre de raccordements à Colmar sur la période. Une ligne « Total » et une colonne « Total » complètent le tableau ;
+- le même tableau pour les **Déco / Reco / Autre**.
+
+Cliquez sur une commune, un type ou une case pour **filtrer toute la page** : chiffres clés, graphiques, technicien × type… Un bandeau rappelle la réponse, par exemple « 19 rendez-vous « RAC — Raccordement » à Colmar ». Les deux menus **Toutes les communes** et **Tous les types**, en haut, font la même chose. Un second clic, ou **Effacer les filtres**, revient à la vue complète.
+
+La commune d'un rendez-vous est celle choisie dans la fiche. Pour les anciens rendez-vous sans commune, c'est la lettre V qui compte (C = Colmar…). Le bouton **CSV** exporte aussi le tableau par commune.
 
 ### Déco / Reco / Autre
 
@@ -237,7 +260,7 @@ La clé de signature se règle dans `android/keystore.properties`, un fichier qu
 Tout se modifie dans **Administration**, sans toucher au code.
 
 - **Communes du menu déroulant** et leur lettre V : voir **Statuts & codes**. Les autres villages proposés en saisie libre : **Données & options**.
-- **Types REF, P3P et GP** : leur signification exacte n'était pas lisible. Voir **Types d'intervention**.
+- **Types REF, P3P et GP** : leur signification exacte n'était pas lisible. Voir **Types d'intervention**, où l'on peut aussi créer ses propres types.
 - **Équipes** : Jérôme est en RACCO et Gaël en MAINTENANCE. Les autres ont été mis en EXPLOIT par défaut. Voir **Techniciens**.
 - **Données d'exemple** : toutes **fictives** (noms et adresses inventés). La semaine 44 (26 au 30 octobre 2026) montre la présentation de l'ancien planning. La semaine 50 (7 au 11 décembre 2026) contient des rendez-vous qui montrent les communes, les urgences, la saisie dans Procable et les déco/reco. Pour tout effacer : bouton sur l'Accueil, ou **Administration → Données & options**.
 

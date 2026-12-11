@@ -56,6 +56,8 @@
   /** lettre V enregistrée avec l'élément (export CSV) : déduite de la commune */
   const vFor = (commune, oldV) => (commune ? Store.cityTag({ commune }).v : (oldV || ''));
 
+  const tyBtn = (t, on, dis) => `<button type="button" class="ty ${on ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}" ${dis}><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`;
+
   /* ---------------------------------------------------------------- fiche intervention */
   Forms.item = (opts) => {
     opts = opts || {};
@@ -93,7 +95,8 @@
       </div>
       <div class="f-row">
         <label class="f-lbl">${U.ic('tag')} Type d'intervention</label>
-        <div class="type-pick">${s.types.map(t => `<button type="button" class="ty ${it.type === t.code ? 'on' : ''}" data-ty="${esc(t.code)}" style="--c:${t.color}" ${dis}><b>${esc(t.code)}</b><small>${esc(t.label)}</small></button>`).join('')}</div>
+        <div class="type-pick">${s.types.map(t => tyBtn(t, it.type === t.code, dis)).join('')}${ro ? '' : Store.typeNewBtn('ty')}</div>
+        ${ro ? '' : Store.typeAdderHtml()}
       </div>
       <div class="f-grid g2b">
         <div class="fld"><span>Statut</span><div class="status-pick">${s.statuses.map(x => `<button type="button" class="stp ${it.status === x.code ? 'on' : ''}" data-st="${esc(x.code)}" style="--c:${x.color || 'var(--panel)'}" ${dis}><i></i>${esc(x.label)}</button>`).join('')}</div></div>
@@ -154,7 +157,11 @@
           if (i >= 0) { if (it.techIds.length === 1) return UI.toast('Il faut au moins un technicien', 'warn'); it.techIds.splice(i, 1); } else it.techIds.push(id);
           b.classList.toggle('on', it.techIds.includes(id)); fillTimes(); refresh();
         }));
-        el.querySelectorAll('[data-ty]').forEach(b => b.addEventListener('click', () => { it.type = b.dataset.ty; el.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x === b)); }));
+        const tp = el.querySelector('.type-pick');
+        const pickType = code => { it.type = code; tp.querySelectorAll('[data-ty]').forEach(x => x.classList.toggle('on', x.dataset.ty === code)); };
+        tp.addEventListener('click', e => { const b = e.target.closest('[data-ty]'); if (b) pickType(b.dataset.ty); });
+        // nouveau type créé depuis la fiche : ajouté à la liste (avant « + Nouveau ») et sélectionné
+        Store.bindTypeAdder(el, t => { tp.querySelector('[data-ty-new]').insertAdjacentHTML('beforebegin', tyBtn(t, false, '')); pickType(t.code); }, UI.toast);
         el.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { it.status = b.dataset.st; el.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('on', x === b)); }));
         const ut = el.querySelector('.urg-toggle');
         ut.addEventListener('click', () => { it.urgent = !it.urgent; ut.classList.toggle('on', it.urgent); ut.querySelector('small').textContent = it.urgent ? 'Oui' : 'Non'; });

@@ -328,6 +328,19 @@ body.theme-dark .dt-notes { background: #2a230b; color: #fde68a; border-color: #
 .chip.ty small { font-size: .72em; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .chip.ty.on { background: var(--c); border-color: var(--c); color: #fff; box-shadow: none; }
 .chip.ty.on small { color: rgba(255, 255, 255, .9); }
+.chip.ty.ty-new { --c: var(--accent); border-style: dashed; border-left-style: dashed; color: var(--accent); background: transparent; position: relative; }
+.chip.ty.ty-new .ic { position: absolute; right: 8px; top: 8px; width: 15px; height: 15px; }
+.chip.ty.ty-new small { color: var(--accent); }
+.chip.ty.ty-new.on { background: var(--accent-soft); color: var(--accent); }
+.ty-add { display: grid; grid-template-columns: 1fr 56px; gap: 8px; padding: 10px; border-radius: 14px; border: 1.5px dashed var(--accent); background: var(--accent-soft); }
+.ty-add[hidden] { display: none; }
+.fl .ty-add input[name=tyCode] { text-transform: uppercase; font-weight: 800; }
+.fl .ty-add input[name=tyLabel] { grid-column: 1 / -1; grid-row: 2; }
+.fl .ty-add input[type=color] { width: 56px; min-height: 50px; padding: 4px; }
+.ty-add-b { grid-column: 1 / -1; display: flex; gap: 8px; }
+.ty-add-b .btn { flex: 1; min-height: 46px; }
+.ty-add-msg { grid-column: 1 / -1; color: var(--red); font-weight: 700; font-size: .85em; }
+.ty-add-msg:empty { display: none; }
 .slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sl { display: grid; justify-items: center; gap: 1px; padding: 8px 2px; min-height: 56px; border-radius: 12px; border: 1.5px solid var(--line2); background: var(--card); min-width: 0; }
 .sl b { font-size: .98em; }

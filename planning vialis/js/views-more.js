@@ -140,16 +140,64 @@
       <div class="cc-plot">${ticks.map(t => `<i class="cc-g" style="--y:${(t / top).toFixed(3)}"></i>`).join('')}
       <div class="cc-bars">${cols.map((c, i) => `<div class="cc-b ${c.cls || ''}" data-tip="${esc(c.tip)} : <b>${c.v}</b>" ${c.action || ''}><i style="--h:${(c.v / top).toFixed(3)};--k:${i}"></i><span>${esc(c.label)}</span></div>`).join('')}</div></div></div>`;
   }
+  /** filtres de l'écran Statistiques : période + technicien (base), puis commune et type (détail) */
+  function statData() {
+    const p = G.App.statPeriod || 'mois', tf = G.App.statTech || '', cf = G.App.statCommune || '', yf = G.App.statType || '';
+    const [a, b, label] = statRange(p, G.App.cur);
+    const memo = new WeakMap();
+    const grp = o => { let v = memo.get(o); if (v === undefined) { v = Store.communeGroup(o); memo.set(o, v); } return v; };
+    const keep = i => (!cf || grp(i) === cf) && (!yf || i.type === yf);
+    const inPeriod = Store.db.interventions.filter(i => i.date >= a && i.date <= b && (!tf || i.techIds.includes(tf)));
+    const baseItems = inPeriod.filter(i => i.status !== 'annule');
+    const baseDecos = Store.db.decos.filter(d => d.date >= a && d.date <= b && (!tf || d.techId === tf));
+    return { p, tf, cf, yf, a, b, label, grp, keep, inPeriod, baseItems, baseDecos, items: baseItems.filter(keep), decos: cf ? baseDecos.filter(d => grp(d) === cf) : baseDecos };
+  }
+  /** lignes du tableau par commune : communes principales, autres villages, puis « non renseignée » s'il y en a */
+  function communeRows(D) {
+    const keys = Store.mainCommunes().map(c => c.name).concat(Store.OTHER_COMMUNES, Store.NO_COMMUNE);
+    return keys.filter((k, i) => keys.indexOf(k) === i).map(k => ({ k, label: Store.communeGroupLabel(k), main: Store.mainCommune(k), items: D.baseItems.filter(i => D.grp(i) === k), decos: D.baseDecos.filter(d => D.grp(d) === k) }))
+      .filter(r => r.k !== Store.NO_COMMUNE || r.items.length || r.decos.length || D.cf === r.k);
+  }
+  /** colonnes : tous les types définis (même à zéro, pour voir les nouveaux), plus les anciens codes encore utilisés */
+  function typeCols(items) {
+    const s = Store.db.settings;
+    const unknown = Array.from(new Set(items.map(i => i.type).filter(c => c && !s.types.some(t => t.code === c)))).sort();
+    return s.types.concat(unknown.map(c => Store.type(c)));
+  }
+  function communeCard(D) {
+    const s = Store.db.settings, rows = communeRows(D), cols = typeCols(D.baseItems);
+    const total = D.baseItems.length || 0;
+    const mtx = rows.map(r => cols.map(t => r.items.filter(i => i.type === t.code).length));
+    const mmax = Math.max(1, ...mtx.flat());
+    const colTot = cols.map((t, c) => mtx.reduce((x, row) => x + row[c], 0));
+    const others = r => { if (r.k !== Store.OTHER_COMMUNES) return ''; const n = {}; r.items.forEach(i => { const c = String(i.commune || '').trim(); n[c] = (n[c] || 0) + 1; }); const top = Object.entries(n).sort((x, y) => y[1] - x[1]).slice(0, 6); return top.length ? '<br>' + top.map(([c, v]) => `${esc(c)} : ${v}`).join('<br>') : ''; };
+    const tiles = rows.map((r, i) => {
+      const top = cols.map((t, c) => ({ t, v: mtx[i][c] })).filter(x => x.v).sort((x, y) => y.v - x.v).slice(0, 3);
+      const on = D.cf === r.k;
+      return `<button type="button" class="city-t ${on ? 'on' : ''} ${r.items.length ? '' : 'empty'}" data-action="stat-cell" data-c="${esc(r.k)}" data-t="" data-tip="${esc(r.label)} : <b>${r.items.length}</b> rendez-vous${r.decos.length ? ` · ${r.decos.length} déco/reco` : ''}${others(r)}" style="--k:${i}">
+        <span class="ct-h">${r.main ? `<i class="ct-l">${esc(Store.communeLetter(r.main))}</i>` : `<i class="ct-l o">${U.ic(r.k === Store.NO_COMMUNE ? 'help' : 'pin')}</i>`}<span>${esc(r.label)}</span></span>
+        <b class="ct-n">${r.items.length}<small>${total ? Math.round(r.items.length / total * 100) + ' %' : ''}</small></b>
+        <span class="ct-top">${top.map(x => `<em style="--ty:${x.t.color}">${esc(x.t.code)} <b>${x.v}</b></em>`).join('') || '<em class="none">—</em>'}</span></button>`;
+    }).join('');
+    const cell = (v, r, t) => { const bg = seq(v, mmax), on = (D.cf === r.k && (!D.yf || D.yf === t.code)) || (!D.cf && D.yf === t.code); return `<td class="${on ? 'on' : ''}" style="${bg ? `background:${bg};color:${U.ink(bg)}` : ''}" data-action="stat-cell" data-c="${esc(r.k)}" data-t="${esc(t.code)}" data-tip="${esc(r.label)} · ${esc(t.code)} — ${esc(t.label)} : <b>${v}</b>">${v || ''}</td>`; };
+    const table = total ? `<div class="heat-wrap"><table class="heat city-heat"><thead><tr><th></th>${cols.map(t => `<th class="${D.yf === t.code ? 'on' : ''}" data-action="stat-cell" data-c="" data-t="${esc(t.code)}" data-tip="${esc(t.label)} : toutes les communes"><span class="tchip sm" style="--ty:${t.color}">${esc(t.code)}</span></th>`).join('')}<th>Total</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr class="${D.cf === r.k ? 'on' : ''}"><th data-action="stat-cell" data-c="${esc(r.k)}" data-t="">${esc(r.label)}</th>${mtx[i].map((v, c) => cell(v, r, cols[c])).join('')}<td class="tot">${r.items.length}</td></tr>`).join('')}
+      <tr class="sum"><th>Total</th>${colTot.map(v => `<td class="tot">${v || ''}</td>`).join('')}<td class="tot">${total}</td></tr></tbody></table></div>` : '<p class="muted">Aucun rendez-vous sur la période</p>';
+    // déco / reco par commune
+    const dcols = s.decoTypes, nd = D.baseDecos.length;
+    const dm = rows.map(r => dcols.map(t => r.decos.filter(d => d.type === t.code).length));
+    const dmax = Math.max(1, ...dm.flat());
+    const dtable = nd ? `<h4 class="city-sub">Déco / Reco / Autre par commune <small>${nd} élément(s)</small></h4><div class="heat-wrap"><table class="heat city-heat"><thead><tr><th></th>${dcols.map(t => `<th><span class="tchip sm" style="--ty:${t.color}" data-tip="${esc(t.label)}">${esc(t.short || t.code)}</span></th>`).join('')}<th>Total</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr class="${D.cf === r.k ? 'on' : ''}"><th data-action="stat-cell" data-c="${esc(r.k)}" data-t="">${esc(r.label)}</th>${dm[i].map((v, c) => { const bg = seq(v, dmax); return `<td style="${bg ? `background:${bg};color:${U.ink(bg)}` : ''}" data-tip="${esc(r.label)} · ${esc(dcols[c].label)} : <b>${v}</b>">${v || ''}</td>`; }).join('')}<td class="tot">${r.decos.length}</td></tr>`).join('')}</tbody></table></div>` : '';
+    return `<section class="card c-city"><div class="city-head"><div><h3>Par commune et type d'intervention</h3><p class="sub">Cliquez une commune, un type ou une case pour filtrer toute la page · un nouveau type apparaît ici dès sa création</p></div>
+      ${Store.can('admin') ? `<button class="btn sm ghost" data-action="stat-types">${U.ic('tag')} Gérer les types</button>` : ''}</div>
+      <div class="city-tiles">${tiles}</div>${table}${dtable}</section>`;
+  }
   Views.stats = {
     id: 'stats', label: 'Statistiques', icon: 'chart', key: '5',
     render() {
-      const p = G.App.statPeriod || 'mois', tf = G.App.statTech || '';
-      const [a, b, label] = statRange(p, G.App.cur);
+      const D = statData(), { p, tf, cf, yf, a, b, label, items, decos } = D;
       const s = Store.db.settings;
-      let items = Store.db.interventions.filter(i => i.date >= a && i.date <= b && i.status !== 'annule');
-      if (tf) items = items.filter(i => i.techIds.includes(tf));
-      let decos = Store.db.decos.filter(d => d.date >= a && d.date <= b);
-      if (tf) decos = decos.filter(d => d.techId === tf);
       let blocks = Store.db.blocks.filter(x => x.date >= a && x.date <= b);
       if (tf) blocks = blocks.filter(x => x.techId === tf);
       const n = items.length, nd = items.filter(done).length;
@@ -175,7 +223,7 @@
         cols = ms.slice(-24).map(m => ({ label: m.slice(5) + '/' + m.slice(2, 4), v: items.filter(i => i.date.startsWith(m)).length, tip: U.monthLabel(m + '-01'), action: `data-action="goto-date" data-date="${m}-01" data-view="mois"` }));
       }
       // tableau technicien × type (carte de chaleur)
-      const usedTypes = s.types.filter(t => items.some(i => i.type === t.code));
+      const usedTypes = typeCols(items).filter(t => items.some(i => i.type === t.code));
       const mtx = techs.map(t => usedTypes.map(ty => items.filter(i => i.techIds.includes(t.id) && i.type === ty.code).length));
       const mmax = Math.max(1, ...mtx.flat());
       const heat = usedTypes.length ? `<div class="heat-wrap"><table class="heat"><thead><tr><th></th>${usedTypes.map(t => `<th><span class="tchip sm" style="--ty:${t.color}">${esc(t.code)}</span></th>`).join('')}<th>Total</th></tr></thead>
@@ -186,33 +234,49 @@
       const lmax = Math.max(1, ...load.flat());
       const loadT = `<table class="heat slot-heat"><thead><tr><th></th>${slots.map(t => `<th>${U.tl(t)}</th>`).join('')}</tr></thead><tbody>${dows.map((dw, r) => `<tr><th>${U.JC[dw]}</th>${load[r].map((v, c) => { const bg = seq(v, lmax); return `<td style="${bg ? `background:${bg};color:${U.ink(bg)}` : ''}" data-tip="${U.JOURS[dw]} ${U.tl(slots[c])} : <b>${v}</b> rdv">${v || ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
       const byDeco = s.decoTypes.map(t => ({ label: t.label, v: decos.filter(d => d.type === t.code).length, chip: `<span class="sw" style="--ty:${t.color}"></span>` })).sort((x, y) => y.v - x.v);
-      const byStatus = s.statuses.map(st => ({ label: st.label, v: Store.db.interventions.filter(i => i.date >= a && i.date <= b && (!tf || i.techIds.includes(tf)) && i.status === st.code).length, chip: `<span class="sw st" style="--ty:${st.color || 'var(--panel)'}"></span>` }));
+      const byStatus = s.statuses.map(st => ({ label: st.label, v: D.inPeriod.filter(i => D.keep(i) && i.status === st.code).length, chip: `<span class="sw st" style="--ty:${st.color || 'var(--panel)'}"></span>` }));
       const periods = [['semaine', 'Semaine'], ['mois', 'Mois'], ['annee', 'Année'], ['12m', '12 mois'], ['tout', 'Tout']];
+      const cLabel = cf ? Store.communeGroupLabel(cf) : '', ty = yf ? Store.type(yf) : null;
+      const tyLabel = ty ? (ty.label === ty.code ? ty.code : `${ty.code} — ${ty.label}`) : '';
+      const hasNone = D.baseItems.some(i => D.grp(i) === Store.NO_COMMUNE) || cf === Store.NO_COMMUNE;
+      const answer = cf || yf ? `<div class="st-answer">${U.ic('chart')}<span><span class="sa-main"><b>${n}</b> rendez-vous${ty ? ` « ${esc(tyLabel)} »` : ''}${cf ? (cf === Store.OTHER_COMMUNES ? ' dans les autres villages' : cf === Store.NO_COMMUNE ? ' sans commune renseignée' : ` à ${esc(cLabel)}`) : ' dans toutes les communes'}${tf ? ` pour ${esc(Store.techName(tf))}` : ''} · ${esc(label)}</span><small>${nd} réalisé(s) · ${items.filter(i => i.urgent).length} urgent(s)${cf ? ` · ${decos.length} déco/reco` : ''}</small></span><button class="btn sm ghost" data-action="stat-clear">${U.ic('x')} Effacer les filtres</button></div>` : '';
       return `<div class="view v-stats">
-        <div class="st-head"><div><h2>Statistiques</h2><span class="muted">${esc(label)}${tf ? ' · ' + esc(Store.techName(tf)) : ''}</span></div>
+        <div class="st-head"><div><h2>Statistiques</h2><span class="muted">${esc(label)}${tf ? ' · ' + esc(Store.techName(tf)) : ''}${cf ? ' · ' + esc(cLabel) : ''}${ty ? ' · ' + esc(ty.code) : ''}</span></div>
           <div class="seg">${periods.map(([k, l]) => `<button class="${p === k ? 'on' : ''}" data-action="stat-period" data-p="${k}">${l}</button>`).join('')}</div>
           <select class="sel" data-change="stat-tech"><option value="">Tous les techniciens</option>${Store.techs().map(t => `<option value="${t.id}" ${tf === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+          <select class="sel" data-change="stat-commune"><option value="">Toutes les communes</option>${Store.mainCommunes().map(c => `<option value="${esc(c.name)}" ${cf === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="${Store.OTHER_COMMUNES}" ${cf === Store.OTHER_COMMUNES ? 'selected' : ''}>Autres villages</option>${hasNone ? `<option value="${Store.NO_COMMUNE}" ${cf === Store.NO_COMMUNE ? 'selected' : ''}>Commune non renseignée</option>` : ''}</select>
+          <select class="sel" data-change="stat-type"><option value="">Tous les types</option>${typeCols(D.baseItems).map(t => `<option value="${esc(t.code)}" ${yf === t.code ? 'selected' : ''}>${esc(t.label === t.code ? t.code : `${t.code} — ${t.label}`)}</option>`).join('')}</select>
           <button class="btn ghost" data-action="stats-csv">${U.ic('download')} CSV</button></div>
+        ${answer}
         <div class="kpi-row">
           ${[['Interventions', n, 'tag'], ['Réalisées', n ? Math.round(nd / n * 100) + ' %' : '—', 'check'], ['Urgentes', items.filter(i => i.urgent).length, 'zap'], ['En duo', items.filter(i => i.techIds.length > 1).length, 'users'], ['Déco / Reco', decos.length, 'refresh'], ["Jours d'absence", String(absDays).replace('.', ','), 'ban']].map(([l, v, ic], i) => `<div class="kpi" data-tilt="8" style="--k:${i}"><span class="k-ic">${U.ic(ic)}</span><b>${v}</b><small>${l}</small></div>`).join('')}
         </div>
         <div class="charts">
-          <section class="card c-type"><h3>Par type d'intervention</h3><p class="sub">Nombre de rendez-vous (hors annulés) · survolez pour le détail</p>${hbars(byType.filter(r => r.v || n === 0))}</section>
+          ${communeCard(D)}
+          <section class="card c-type"><h3>Par type d'intervention</h3><p class="sub">Nombre de rendez-vous (hors annulés)${cf ? ' · ' + esc(cLabel) : ''} · survolez pour le détail</p>${hbars(byType.filter(r => r.v || n === 0))}</section>
           <section class="card c-evo"><h3>Évolution</h3><p class="sub">${p === 'semaine' || p === 'mois' ? 'Rendez-vous par jour' : p === 'tout' ? 'Rendez-vous par mois' : 'Rendez-vous par semaine'} · cliquez une barre pour l'ouvrir</p>${columns(cols)}</section>
           <section class="card c-tech"><h3>Par technicien</h3><p class="sub">Un rendez-vous en duo compte pour chacun</p>${hbars(byTech)}</section>
           <section class="card c-status"><h3>Par statut</h3><p class="sub">Y compris annulés</p>${hbars(byStatus)}</section>
           <section class="card c-heat"><h3>Technicien × type</h3><p class="sub">Plus la case est foncée, plus le volume est élevé</p>${heat}</section>
           <section class="card c-load"><h3>Charge par créneau</h3><p class="sub">Répartition des rendez-vous par jour de la semaine et horaire</p>${loadT}</section>
-          <section class="card c-deco"><h3>Déco / Reco / Autre par type</h3><p class="sub">${decos.length} élément(s)</p>${hbars(byDeco)}</section>
+          <section class="card c-deco"><h3>Déco / Reco / Autre par type</h3><p class="sub">${decos.length} élément(s)${cf ? ' · ' + esc(cLabel) : ''}</p>${hbars(byDeco)}</section>
         </div></div>`;
     }
   };
   Views.statsCsv = () => {
-    const p = G.App.statPeriod || 'mois'; const [a, b] = statRange(p, G.App.cur); const s = Store.db.settings;
-    const items = Store.db.interventions.filter(i => i.date >= a && i.date <= b && i.status !== 'annule');
-    const rows = [['Type', 'Libellé', 'Total'].concat(Store.techs().map(t => t.name))];
-    s.types.forEach(t => rows.push([t.code, t.label, items.filter(i => i.type === t.code).length].concat(Store.techs().map(x => items.filter(i => i.type === t.code && i.techIds.includes(x.id)).length))));
-    U.download(`stats-${p}-${a}.csv`, '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+    const D = statData(), s = Store.db.settings;
+    const techs = Store.techs();
+    const flt = [D.tf ? Store.techName(D.tf) : '', D.cf ? Store.communeGroupLabel(D.cf) : '', D.yf || ''].filter(Boolean).join(' · ');
+    const rows = [[`Statistiques — ${D.label}${flt ? ' — ' + flt : ''}`], [], ['Par type et technicien' + (D.cf || D.yf ? ' (filtres appliqués)' : '')], ['Type', 'Libellé', 'Total'].concat(techs.map(t => t.name))];
+    typeCols(D.items).filter(t => !D.yf || t.code === D.yf).forEach(t => rows.push([t.code, t.label, D.items.filter(i => i.type === t.code).length].concat(techs.map(x => D.items.filter(i => i.type === t.code && i.techIds.includes(x.id)).length))));
+    const cr = communeRows(D), cols = typeCols(D.baseItems);
+    rows.push([], ['Par commune et type'], ['Commune'].concat(cols.map(t => t.code), ['Total']));
+    cr.forEach(r => rows.push([r.label].concat(cols.map(t => r.items.filter(i => i.type === t.code).length), [r.items.length])));
+    rows.push(['Total'].concat(cols.map(t => D.baseItems.filter(i => i.type === t.code).length), [D.baseItems.length]));
+    rows.push([], ['Déco / Reco / Autre par commune'], ['Commune'].concat(s.decoTypes.map(t => t.short || t.code), ['Total']));
+    cr.forEach(r => rows.push([r.label].concat(s.decoTypes.map(t => r.decos.filter(d => d.type === t.code).length), [r.decos.length])));
+    const tag = [D.cf ? U.norm(Store.communeGroupLabel(D.cf)).replace(/[^a-z0-9]+/g, '-') : '', D.yf ? U.norm(D.yf).replace(/[^a-z0-9]+/g, '-') : ''].filter(Boolean).join('-');
+    U.download(`stats-${D.p}-${D.a}${tag ? '-' + tag : ''}.csv`, '\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
   };
 
   /* ================================================================ HISTORIQUE */

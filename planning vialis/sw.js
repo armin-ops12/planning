@@ -2,7 +2,7 @@
  * Enregistré uniquement par mobile.html, avec la portée « mobile » : la version ordinateur n'est pas concernée.
  * Toujours le réseau d'abord (les mises à jour arrivent tout de suite), la copie seulement si le réseau manque.
  * Les données (api/…) ne passent jamais par ici : la copie hors connexion des rendez-vous est gérée par mobile.js. */
-const CACHE = 'plantech-mobile-v1';
+const CACHE = 'plantech-mobile-v2';
 const SHELL = ['mobile.html', 'css/mobile.css', 'js/core.js', 'js/seed.js', 'js/store.js', 'js/mobile.js', 'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png'];
 
 self.addEventListener('install', e => {
