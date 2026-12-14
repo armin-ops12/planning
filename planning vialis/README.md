@@ -42,8 +42,19 @@ Double-cliquez sur **`index.html`**. Le planning fonctionne entièrement dans le
 | `--nouveau-certificat` | refabriquer le certificat (à réinstaller ensuite sur les appareils) |
 | `--hsts` | demander aux navigateurs de toujours utiliser https pour ce nom (seulement si aucun autre service du même nom n'est en http) |
 | `--http` | sans chiffrement (déconseillé : réseau interne de confiance uniquement) |
+| `--journal C:\PlanTech\journal.txt` | écrire les messages du serveur dans un fichier (service sans fenêtre) |
 
 Ces options marchent aussi avec le lanceur, par exemple `Lancer-le-planning.bat --port 9000`.
+
+### Hébergement sur un serveur de l'entreprise
+
+Pour faire tourner le planning en permanence sur un serveur, sans session ouverte et avec redémarrage automatique, le dossier **`hebergement/`** contient :
+
+- **`FICHE-TECHNIQUE.md`** : la fiche pour le service informatique (prérequis, réseau, certificat, données, sauvegardes, exploitation, limites) ;
+- **`installer-service-linux.sh`** : installation en service systemd sur Linux ;
+- **`installer-service-windows.ps1`** : installation sur Windows Server, en tâche planifiée lancée au démarrage sous le compte SERVICE LOCAL.
+
+Les deux scripts gardent les données à part du code, mettent à jour le code quand on les relance, et peuvent reprendre la base d'un poste existant (`--importer` / `-Importer`).
 
 ---
 
@@ -362,6 +373,7 @@ assets/                  icône de l'application
 PlanTech.apk             application Android à installer sur les téléphones
 android/                 code source de l'application Android
 tests/test_securite.py   tests de sécurité automatiques
+hebergement/             installation sur un serveur (Linux, Windows) et fiche technique pour le service informatique
 RAPPORT-SECURITE.md      rapport de sécurité (mesures, tests, résultats)
 data/                    base, clé des sessions, certificat HTTPS et sauvegardes (créé au premier lancement, jamais envoyé sur GitHub)
 ```

@@ -3,7 +3,7 @@
 """
 PlanTech — serveur de planning partagé
 =======================================
-Python 3.8+ uniquement, AUCUNE dépendance à installer.
+Python 3.9+ uniquement, AUCUNE dépendance à installer.
 
     python server.py                 -> https://localhost:8080 (certificat fabriqué sur place)
     python server.py --cert c.pem --key k.pem   -> https avec le certificat du service informatique
@@ -30,6 +30,7 @@ import queue
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import sys
@@ -326,11 +327,15 @@ def load_state():
         STATE = make_initial_state()
         save_now()
         write_initial_passwords()
-        print("  Nouvelle base créée avec les données de départ (data/db.json)")
-        print("  Mots de passe provisoires (un par compte, à changer à la première connexion) :")
-        for user, name, pw in INITIAL_PW:
-            print(f"    {name:<12} {user:<10} {pw}")
-        print(f"  Ils sont aussi dans {INITIAL_PW_PATH} : supprimez ce fichier une fois distribués.")
+        print(f"  Nouvelle base créée avec les données de départ ({DB_PATH})")
+        if sys.stdout and sys.stdout.isatty():
+            print("  Mots de passe provisoires (un par compte, à changer à la première connexion) :")
+            for user, name, pw in INITIAL_PW:
+                print(f"    {name:<12} {user:<10} {pw}")
+            print(f"  Ils sont aussi dans {INITIAL_PW_PATH} : supprimez ce fichier une fois distribués.")
+        else:  # lancé en service : la sortie va dans un journal, les mots de passe n'y sont pas écrits
+            print(f"  Mots de passe provisoires (à changer à la première connexion) : voir {INITIAL_PW_PATH}")
+            print("  Supprimez ce fichier une fois les mots de passe distribués.")
     daily_backup()
 
 
@@ -1081,6 +1086,18 @@ def lan_addresses():
     return sorted(ips)
 
 
+def open_journal(path):
+    """Messages du serveur dans un fichier, pour un service sans fenêtre. Au-delà de 5 Mo, l'ancien journal est gardé en .1."""
+    path = os.path.abspath(path)
+    try:
+        if os.path.getsize(path) > 5 * 1024 * 1024:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+    sys.stdout = sys.stderr = open(path, "a", encoding="utf-8", buffering=1)
+    print("\n=== " + dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " : démarrage du serveur ===")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Serveur de planning PlanTech")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
@@ -1093,7 +1110,10 @@ def main():
     ap.add_argument("--hosts", default="", help="noms ou adresses en plus pour le certificat fabriqué, séparés par des virgules")
     ap.add_argument("--nouveau-certificat", action="store_true", help="refabriquer le certificat (à réinstaller sur les appareils)")
     ap.add_argument("--hsts", action="store_true", help="demander aux navigateurs de toujours utiliser https pour ce nom")
+    ap.add_argument("--journal", help="écrire les messages du serveur dans ce fichier (service sans fenêtre)")
     args = ap.parse_args()
+    if args.journal:
+        open_journal(args.journal)
     if args.data:
         global DATA_DIR, DB_PATH, BACKUP_DIR, SECRET_PATH, INITIAL_PW_PATH
         DATA_DIR = os.path.abspath(args.data)
@@ -1156,9 +1176,16 @@ def main():
     else:
         print("\n  ! Sans chiffrement (--http) : à réserver à un réseau interne de confiance.")
     print("\n  Données : " + DB_PATH)
-    print("  Laissez cette fenêtre ouverte. Ctrl+C pour arrêter.\n")
+    if sys.stdout and sys.stdout.isatty():
+        print("  Laissez cette fenêtre ouverte. Ctrl+C pour arrêter.\n")
+    else:
+        print("  Serveur démarré.\n")
     if not args.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(local)).start()
+
+    def stop(signum, frame):  # arrêt demandé par le système (service) : même fin propre que Ctrl+C
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
     try:
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
