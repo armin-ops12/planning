@@ -378,6 +378,7 @@
     ics: el => App.exportIcs(el.dataset.tech),
     'legend-type': el => { App.hlType = App.hlType === el.dataset.code ? '' : el.dataset.code; App.renderChrome(); },
     'memo-new': () => App.memoForm(),
+    'memo-edit': el => { const m = Store.db.memos.find(x => x.id === el.dataset.id); if (m && Store.can('edit')) App.memoForm(m); },
     'memo-del': async el => { const m = Store.db.memos.find(x => x.id === el.dataset.id); if (m && await UI.confirm('Retirer ce mémo ?', { ok: 'Retirer' })) Store.commit([{ op: 'del', col: 'memos', id: m.id }], { log: { kind: 'delete', text: 'Mémo retiré' } }); },
     'purge-demo': async () => {
       const ops = ['interventions', 'decos', 'blocks'].flatMap(c => Store.db[c].filter(x => x.demo).map(x => ({ op: 'del', col: c, id: x.id })));
@@ -447,20 +448,34 @@
   };
   const histQ = U.debounce(v => { App.histFilter.q = v; App.render(); const i = U.$('#view [data-input="hist-q"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250);
 
-  App.memoForm = () => {
+  /** Mémo d'équipe : création, ou modification d'un mémo existant (texte, couleur, épinglage). */
+  App.memoForm = memo => {
     const colors = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#ddd6fe'];
-    let color = colors[0];
+    let color = memo && memo.color ? memo.color : colors[0];
+    if (!colors.includes(color)) colors.unshift(color);
     UI.modal({
-      title: 'Nouveau mémo', icon: 'note', cls: 'small',
-      body: `<form class="form"><label class="fld"><span>Message pour l'équipe</span><textarea name="t" rows="4" maxlength="600" autofocus></textarea></label>
-        <div class="swatches">${colors.map((c, i) => `<button type="button" class="swb ${i ? '' : 'on'}" style="--c:${c}" data-c="${c}"></button>`).join('')}</div>
-        <label class="chk"><input type="checkbox" name="p"><span>Épingler en haut</span></label></form>`,
-      footer: `<span class="grow"></span><button class="btn ghost" data-close>Annuler</button><button class="btn primary" data-save>${U.ic('check')} Publier</button>`,
+      title: memo ? 'Modifier le mémo' : 'Nouveau mémo', icon: memo ? 'edit' : 'note', cls: 'small',
+      body: `<form class="form"><label class="fld"><span>Message pour l'équipe</span><textarea name="t" rows="4" maxlength="600" autofocus>${memo ? esc(memo.text || '') : ''}</textarea></label>
+        <div class="swatches">${colors.map(c => `<button type="button" class="swb ${c === color ? 'on' : ''}" style="--c:${esc(c)}" data-c="${esc(c)}"></button>`).join('')}</div>
+        <label class="chk"><input type="checkbox" name="p" ${memo && memo.pinned ? 'checked' : ''}><span>Épingler en haut</span></label>
+        ${memo ? `<p class="hint">Publié par ${esc(memo.author || '?')}${memo.createdAt ? ' le ' + esc(U.fmtDateTime(memo.createdAt)) : ''}${memo.updatedAt && memo.updatedAt !== memo.createdAt ? ` · modifié par ${esc(memo.updatedBy || '?')} le ${esc(U.fmtDateTime(memo.updatedAt))}` : ''}</p>` : ''}</form>`,
+      footer: `<span class="grow"></span><button class="btn ghost" data-close>Annuler</button><button class="btn primary" data-save>${U.ic('check')} ${memo ? 'Enregistrer' : 'Publier'}</button>`,
       onMount(el, m) {
+        const ta = el.querySelector('[name=t]');
+        if (memo) setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 30);
         el.querySelectorAll('.swb').forEach(b => b.addEventListener('click', () => { color = b.dataset.c; el.querySelectorAll('.swb').forEach(x => x.classList.toggle('on', x === b)); }));
         el.querySelector('[data-save]').addEventListener('click', async () => {
-          const t = el.querySelector('[name=t]').value.trim(); if (!t) return;
-          if (await Store.commit([{ op: 'put', col: 'memos', item: { id: U.uid('m'), text: t, author: Store.user.name, color, pinned: el.querySelector('[name=p]').checked } }], { log: { kind: 'create', text: 'Mémo publié' } })) m.close();
+          const t = ta.value.trim(); if (!t) { ta.focus(); return; }
+          const pinned = el.querySelector('[name=p]').checked;
+          if (!memo) {
+            if (await Store.commit([{ op: 'put', col: 'memos', item: { id: U.uid('m'), text: t, author: Store.user.name, color, pinned } }], { log: { kind: 'create', text: 'Mémo publié' } })) m.close();
+            return;
+          }
+          const cur = Store.db.memos.find(x => x.id === memo.id);
+          if (!cur) { UI.toast('Ce mémo a été retiré entre-temps', 'error'); m.close(); return; }
+          if (cur.text === t && (cur.color || colors[0]) === color && !!cur.pinned === pinned) { m.close(); return; }
+          const item = Object.assign({}, cur, { text: t, color, pinned });
+          if (await Store.commit([{ op: 'put', col: 'memos', item }], { log: { kind: 'edit', text: 'Mémo modifié' } })) m.close();
         });
       }
     });

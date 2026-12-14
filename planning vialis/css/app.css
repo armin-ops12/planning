@@ -805,8 +805,13 @@ details.more[open] { padding-bottom: 12px; } details.more[open] > .f-grid { marg
 .memo:hover { transform: rotate(0) scale(1.03); }
 .memo.pinned::before { content: '📌'; position: absolute; top: -10px; left: 8px; font-size: 18px; }
 .memo p { margin: 0 0 6px; font-size: 13px; line-height: 1.4; } .memo small { font-size: 10.5px; opacity: .7; }
-.m-del { position: absolute; top: 4px; right: 4px; border: 0; background: rgba(0, 0, 0, .08); border-radius: 6px; width: 22px; height: 22px; display: grid; place-items: center; opacity: 0; color: inherit; }
-.memo:hover .m-del { opacity: 1; }
+.memo.editable { cursor: pointer; }
+.m-acts { position: absolute; top: 4px; right: 4px; display: flex; gap: 3px; opacity: 0; transition: opacity .15s; }
+.m-btn { border: 0; background: rgba(0, 0, 0, .08); border-radius: 6px; width: 22px; height: 22px; display: grid; place-items: center; color: inherit; cursor: pointer; }
+.m-btn:hover { background: rgba(0, 0, 0, .16); }
+.m-btn .ic { width: 13px; height: 13px; }
+.memo:hover .m-acts, .memo:focus-within .m-acts { opacity: 1; }
+@media (hover: none) { .m-acts { opacity: .75; } }
 .qlinks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .qlinks button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; border-radius: 16px; border: 1px solid var(--line); background: linear-gradient(160deg, var(--panel), var(--panel2)); font-weight: 700; font-size: 13px; transform-style: preserve-3d; }
 .qlinks button span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; color: #fff; background: var(--grad); box-shadow: 0 10px 20px -10px rgba(79, 70, 229, .8); transform: translateZ(30px); }

@@ -90,7 +90,7 @@ Pour ajouter ou modifier des techniciens et des comptes : **Administration → T
 
 | Vue | Touche | Contenu |
 |---|---|---|
-| Accueil | `0` | bureau : ma journée, la semaine, les urgences, les prochains jours fériés, les absences, le mémo d'équipe |
+| Accueil | `0` | bureau : ma journée, la semaine, les urgences, les prochains jours fériés, les absences, le mémo d'équipe (cliquer sur un mémo, ou sur son crayon, pour le modifier) |
 | Planning | `1` | la vue « comme avant » : la semaine de tous les techniciens |
 | Jour | `2` | une colonne par technicien, pratique pour répartir les rendez-vous |
 | Emploi du temps | `3` | la semaine d'un technicien, façon ENT / « mon bureau numérique » (liste agenda sur téléphone) |
