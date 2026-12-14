@@ -267,7 +267,7 @@
     clearHi();
     if (st) { if (st.ghost) st.ghost.remove(); if (st.label) st.label.remove(); st.el.classList.remove('drag-src', 'resizing'); }
     document.body.classList.remove('is-dragging', 'is-resizing');
-    setTimeout(() => { DnD.active = false; }, 0);
+    DnD.active = false;  // aussitôt : le planning se redessine dès le lâcher, sans attente
   }
   function cancel() {
     if (st && st.resize && st.origH != null) st.el.style.setProperty('--n', st.origH);

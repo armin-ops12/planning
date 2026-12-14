@@ -23,6 +23,8 @@
 
   /* ---------------------------------------------------------------- surbrillance après modification */
   App.isFlash = id => { const t = App.flashSet.get(id); return !!t && Date.now() - t < 1600; };
+  /** marque un élément à mettre en surbrillance au prochain rendu (sans redessiner tout de suite) */
+  App.markFlash = id => { App.flashSet.set(id, Date.now()); setTimeout(() => App.flashSet.delete(id), 1800); };
   App.flash = (id, scroll) => {
     App.flashSet.set(id, Date.now()); App.render();
     if (scroll) setTimeout(() => { const el = document.querySelector(`#view [data-id="${id}"]`); if (el) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }, 80);
@@ -162,6 +164,7 @@
     opt = opt || {};
     if (!Store.user || !Store.db) return;
     if (G.DnD.active) { clearTimeout(App._rt); App._rt = setTimeout(() => App.render(opt), 250); return; }
+    clearTimeout(App._rt);
     UI.hideHC(); UI.hideTip();
     App.renderChrome();
     const v = Views[App.view] || Views.planning;
@@ -174,6 +177,11 @@
     host.innerHTML = html;
     try { v.after && v.after(host); } catch (e) { console.error(e); }
     if (keep) { host.scrollTop = st; host.scrollLeft = sl; inner.forEach(([c, x]) => { const e = host.querySelector('.' + c.split(' ')[0]); if (e) e.scrollLeft = x; }); } else host.scrollTop = 0;
+    // animation d'arrivée des cartes : seulement à l'ouverture d'une vue, jamais après une modification
+    if (opt.anim === 'view' && document.body.classList.contains('fx-on') && host.firstElementChild) {
+      const root = host.firstElementChild; root.classList.add('enter');
+      clearTimeout(App._et); App._et = setTimeout(() => root.classList.remove('enter'), 1200);
+    }
     if (opt.anim && document.body.classList.contains('fx-on')) {
       const el = host.firstElementChild;
       if (el) { el.classList.add('anim-' + opt.anim); el.addEventListener('animationend', () => el.classList.remove('anim-' + opt.anim), { once: true }); }

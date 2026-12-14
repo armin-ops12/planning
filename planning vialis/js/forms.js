@@ -399,8 +399,8 @@
   Actions.patchItem = async (id, patch, text) => {
     const it = Store.db.interventions.find(x => x.id === id); if (!it) return;
     const next = Object.assign(U.clone(it), patch);
+    G.App.markFlash(id);
     await Store.commit([{ op: 'put', col: 'interventions', item: next }], { log: { kind: 'edit', text: text || `Modification : ${desc(next)}`, ref: { col: 'interventions', id, date: next.date } } });
-    G.App.flash(id);
   };
   Actions.resize = async (id, span) => {
     const it = Store.db.interventions.find(x => x.id === id); if (!it || it.span === span) { G.App.render(); return; }
@@ -428,11 +428,11 @@
     if (!copy && next.date === it.date && next.time === it.time && next.techIds.join() === it.techIds.join()) return;
     const conf = Forms.conflicts(next, copy ? null : id).filter(c => c.lvl !== 'bad' || !/férié/.test(c.txt));
     const duo = next.techIds.length > 1;
+    G.App.markFlash(next.id);
     const ok = await Store.commit([{ op: 'put', col: 'interventions', item: next }], {
       log: { kind: copy ? 'create' : 'move', text: `${copy ? 'Copie' : 'Déplacement'} : ${desc(it)} — ${techNames(it.techIds)} ${whenLabel(it.date, it.time)} → ${techNames(next.techIds)} ${whenLabel(next.date, next.time)}`, ref: { col: 'interventions', id: next.id, date: next.date } }
     });
     if (!ok) return;
-    G.App.flash(next.id);
     const msg = `${copy ? 'Copié' : 'Déplacé'} : <b>${esc(desc(it))}</b> → ${esc(techNames(next.techIds))}, ${whenLabel(next.date, next.time)}${duo && !copy ? ' <span class="pill duo-p">duo : déplacé pour les 2</span>' : ''}`;
     UI.toast(msg + (conf.length ? `<br><small>⚠ ${esc(conf[0].txt)}</small>` : ''), conf.length ? 'warn' : 'success', { html: true, action: { label: 'Annuler', fn: Store.undo } });
   };
@@ -443,8 +443,9 @@
     if (!copy && d.techId === target.tech && d.date === target.date) return;
     const next = Object.assign(U.clone(d), { techId: target.tech, date: target.date, order: Store.decosOn(target.date, target.tech).length + 1 });
     if (copy) { next.id = U.uid('d'); delete next.createdAt; }
+    G.App.markFlash(next.id);
     const ok = await Store.commit([{ op: 'put', col: 'decos', item: next }], { log: { kind: 'move', text: `${copy ? 'Copie' : 'Déplacement'} ${Store.decoType(d.type).label} : ${d.name || d.address} → ${Store.techName(next.techId)}, ${whenLabel(next.date)}`, ref: { col: 'decos', id: next.id, date: next.date } } });
-    if (ok) { G.App.flash(next.id); UI.toast('Déco/Reco déplacé', 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
+    if (ok) { UI.toast('Déco/Reco déplacé', 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
   };
   /** menu contextuel (clic droit) d'une intervention */
   Actions.itemMenu = (id, point) => {

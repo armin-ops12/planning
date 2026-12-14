@@ -111,6 +111,10 @@ body.theme-dark .bn.hol, body.theme-dark .bn.ro { background: #3a2a0a; color: #f
 .av { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--c, #6366f1); color: #fff; font-weight: 800; font-size: .8em; flex: none; letter-spacing: .02em; }
 .av.xs { width: 24px; height: 24px; border-radius: 7px; font-size: .64em; }
 .av.lg { width: 52px; height: 52px; border-radius: 16px; font-size: 1.05em; }
+/* initiales : on centre la hauteur réelle des majuscules, et non la ligne de texte, que chaque police place à sa façon */
+@supports (text-box: trim-both cap alphabetic) {
+  .av { display: inline-block; text-align: center; white-space: nowrap; text-box: trim-both cap alphabetic; align-content: center; }
+}
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line2); background: var(--card); color: var(--text); font-weight: 700; text-decoration: none; white-space: nowrap; }
 .btn:active { transform: scale(.98); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
