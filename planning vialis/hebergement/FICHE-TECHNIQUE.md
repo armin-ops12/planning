@@ -308,19 +308,26 @@ Contenu du dossier des données (`/var/lib/plantech` ou `C:\ProgramData\PlanTech
 
 Le détail est dans **`RAPPORT-SECURITE.pdf`** : mesures, tests, résultats, risques restants. En résumé :
 
-- **Mots de passe** : PBKDF2-SHA256, 200 000 itérations, sel aléatoire. Non réversibles.
-- **Sessions** : jetons signés HMAC-SHA256, valables 30 jours. Ils sont invalidés quand le mot de passe change ou quand le compte est désactivé.
-- **Connexion** : 10 échecs en 10 minutes bloquent temporairement l'adresse IP. Le temps de réponse est identique, que l'identifiant existe ou non.
+- **Mots de passe** : PBKDF2-SHA256, 200 000 itérations, sel aléatoire. Non réversibles. 8 caractères minimum ; les mots de passe courants (« motdepasse », « azerty »…, suivis ou non de chiffres), les suites de chiffres et l'identifiant lui-même sont refusés.
+- **Sessions** : jetons signés HMAC-SHA256, valables 30 jours. Ils sont invalidés quand le mot de passe change, quand le rôle change ou quand le compte est désactivé ; le flux temps réel ouvert est alors coupé aussitôt.
+- **Connexion** : depuis un même poste, 10 échecs sur un même compte, ou 30 tous comptes confondus, en 10 minutes bloquent temporairement ce poste. Une connexion réussie à un autre compte ne remet pas le compteur à zéro. Le changement de mot de passe est limité de la même façon. Le temps de réponse est identique, que l'identifiant existe ou non.
 - **Droits** : vérifiés par le serveur à chaque requête, selon le rôle.
 - **Fichiers servis** : liste fermée. Jamais les données, ni le code du serveur.
 - **En-têtes** : politique de contenu (CSP) stricte, protection contre l'intégration dans une autre page (X-Frame-Options), `nosniff`, `Referrer-Policy`, HSTS en option. L'en-tête `Server` n'indique ni la version de PlanTech ni celle de Python.
-- **Requêtes** : taille limitée (40 Mo, pour la restauration d'une sauvegarde).
+- **Requêtes** : taille limitée (64 Ko pour la connexion et les comptes, 40 Mo pour la restauration d'une sauvegarde), 100 connexions simultanées au plus par poste. Une sauvegarde restaurée passe les mêmes contrôles qu'une modification normale.
 - **Service** : compte dédié sans privilège, code en lecture seule, données accessibles au seul compte du service.
 
 **Vérification par le service informatique** : les tests de sécurité automatiques se lancent sur une copie, sans toucher aux données réelles, depuis le dossier source complet (qui contient `tests/`) :
 
 ```
 python -m unittest tests/test_securite.py -v
+python -m unittest tests/test_securite_avance.py -v
+```
+
+Un troisième jeu de tests ouvre l'application dans un vrai navigateur (Chromium) et vérifie qu'aucun texte piégé ne s'exécute ni ne s'insère dans les pages, ainsi que la politique de contenu et les exports. Il demande Node.js et Playwright :
+
+```
+node tests/test_navigateur.js
 ```
 
 Tout autre outil d'analyse de l'entreprise (scanner TLS, analyse de code, test d'intrusion) peut être utilisé sur une installation de test.
@@ -331,7 +338,7 @@ Tout autre outil d'analyse de l'entreprise (scanner TLS, analyse de code, test d
 
 | Sujet | Situation actuelle | Adaptation possible sur demande |
 |---|---|---|
-| **Reverse proxy** (IIS, nginx, F5...) | Non prévu. Derrière un proxy, toutes les requêtes viendraient de l'adresse du proxy : le blocage après 10 échecs bloquerait alors tout le monde. Le jeton de session figure aussi dans l'URL du flux temps réel, ce qui compte si le proxy journalise les URL | Option pour reconnaître la vraie adresse des postes, et documentation de la configuration du proxy |
+| **Reverse proxy** (IIS, nginx, F5...) | Non prévu. Derrière un proxy, toutes les requêtes viendraient de l'adresse du proxy : le blocage après trop d'échecs et la limite de connexions par poste s'appliqueraient alors à tout le monde. Le jeton de session figure aussi dans l'URL du flux temps réel, ce qui compte si le proxy journalise les URL | Option pour reconnaître la vraie adresse des postes, et documentation de la configuration du proxy |
 | **Journal des accès HTTP** | Aucun journal des requêtes. L'application garde l'historique des modifications (qui a modifié quoi et quand, 10 000 dernières entrées), consultable par les utilisateurs autorisés | Journal des connexions et des accès, au format demandé |
 | **Annuaire (Active Directory)** | Comptes propres à l'application | Connexion par l'annuaire. Demanderait probablement une bibliothèque externe |
 | **Haute disponibilité** | Une seule instance. Ne jamais lancer deux serveurs sur le même dossier de données | Non prévue : inutile au volume d'une équipe |

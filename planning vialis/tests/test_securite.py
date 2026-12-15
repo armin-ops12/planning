@@ -580,7 +580,8 @@ class T(unittest.TestCase):
             with self.subTest(content_length=cl):
                 out = raw_https(b"POST /api/ops HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + tok.encode() +
                                 b"\r\nContent-Length: " + cl + b"\r\nConnection: close\r\n\r\n{}")
-                self.assertIn(b" 400 ", out.split(b"\r\n", 1)[0], out[:200])
+                # longueur illisible → 400 ; longueur démesurée → 413 (« trop volumineuse »), sans rien lire
+                self.assertRegex(out.split(b"\r\n", 1)[0], rb" 4(00|13) ", out[:200])
         self.assertEqual(req("GET", "/api/log?offset=abc", token=tok)[0], 400)
         self.assertEqual(req("GET", "/api/inconnue", token=tok)[0], 404)
         self.assertEqual(req("GET", "/api/ping")[0], 200)  # le serveur tient toujours

@@ -52,8 +52,14 @@ SEED_PATH = os.path.join(ROOT, "js", "seed.js")
 
 TOKEN_DAYS = 30
 MIN_PW = 8  # longueur minimale d'un mot de passe choisi
+MAX_PW = 256
 INITIAL_PW_PATH = os.path.join(DATA_DIR, "mots-de-passe-initiaux.txt")
 MAX_BODY = 40 * 1024 * 1024
+SMALL_BODY = 64 * 1024     # connexion, mot de passe, comptes : rien ne justifie davantage
+FAIL_WINDOW = 600          # échecs de connexion comptés sur 10 minutes…
+FAIL_PER_ACCOUNT = 10      # … par poste et par compte visé
+FAIL_PER_IP = 30           # … par poste, tous comptes confondus (essais d'identifiants en série)
+MAX_CONN_PER_IP = 100      # connexions simultanées d'un même poste
 LOG_CAP = 10000
 LOG_SEND = 600
 BACKUP_KEEP = 60
@@ -76,9 +82,11 @@ ROLES = ("admin", "planif", "tech")
 LOCK = threading.RLock()
 STATE = {}
 DIRTY = threading.Event()
-SUBSCRIBERS = {}  # queue.Queue -> public user
+SUBSCRIBERS = {}  # queue.Queue -> {"tok": jeton de la session, "user": compte public au moment de la connexion}
 SECRET = b""
-FAILED = {}  # ip -> [timestamps]
+FAILED = {}  # « ip », « ip|compte » ou « mdp|id du compte » -> [instants des échecs récents]
+FAIL_LOCK = threading.Lock()
+CLOSE = "__fermer__"  # message interne : réveille un flux temps réel pour qu'il revérifie sa session
 TLS = {}     # HTTPS : chemins du certificat, empreinte, mode (auto / fourni)
 HSTS = False
 
@@ -97,11 +105,85 @@ SECURITY_HEADERS = {
 }
 
 
-def security_headers(handler):
+def security_headers(handler, tls=True):
     for k, v in SECURITY_HEADERS.items():
         handler.send_header(k, v)
-    if HSTS and TLS:
+    if HSTS and TLS and tls:  # jamais sur une réponse en http:// : les navigateurs l'ignorent et c'est une erreur de configuration
         handler.send_header("Strict-Transport-Security", "max-age=31536000")
+
+
+# ----------------------------------------------------------------- essais de connexion
+def _recent(key, now):
+    return [t for t in FAILED.get(key, []) if t > now - FAIL_WINDOW]
+
+
+def too_many_failures(*limits):
+    """limits : couples (clé, maximum). Vrai si l'un des compteurs est atteint."""
+    now = time.time()
+    with FAIL_LOCK:
+        return any(len(_recent(k, now)) >= n for k, n in limits)
+
+
+def note_failure(*keys):
+    now = time.time()
+    with FAIL_LOCK:
+        for k in keys:
+            FAILED[k] = _recent(k, now) + [now]
+        if len(FAILED) > 20000:  # oublier les compteurs qui n'ont plus d'échec récent
+            for k in [k for k, v in list(FAILED.items()) if not v or v[-1] < now - FAIL_WINDOW]:
+                FAILED.pop(k, None)
+
+
+def clear_failures(key):
+    with FAIL_LOCK:
+        FAILED.pop(key, None)
+
+
+# ----------------------------------------------------------------- mots de passe et identifiants
+COMMON_PW = {
+    "password", "passw0rd", "motdepasse", "motdepass", "mdp", "azerty", "azertyuiop", "qwerty", "qwertyuiop", "qwertz",
+    "abc123", "abcdef", "planning", "plantech", "bonjour", "soleil", "doudou", "chouchou", "loulou", "jetaime",
+    "iloveyou", "football", "marseille", "admin", "administrateur", "administrator", "welcome", "bienvenue",
+    "letmein", "secret", "changeme", "changezmoi", "test", "testtest", "utilisateur", "user", "root", "toor",
+    "colmar", "alsace", "france", "entreprise", "société", "societe",
+}
+USERNAME_RE = re.compile(r"[\w.@\-]{1,40}")  # lettres (accents compris), chiffres, point, tiret, @ et _
+
+
+def check_new_password(pw, username="", name=""):
+    if not isinstance(pw, str):
+        raise ValueError("Mot de passe invalide")
+    if len(pw) < MIN_PW:
+        raise ValueError(f"Le mot de passe doit contenir au moins {MIN_PW} caractères")
+    if len(pw) > MAX_PW:
+        raise ValueError(f"Mot de passe trop long ({MAX_PW} caractères au plus)")
+    low = pw.lower()
+
+    def variant(word):  # le mot lui-même, ou suivi seulement de chiffres et de signes (« password1 », « planning2026! »)
+        return bool(word) and low.startswith(word) and re.fullmatch(r"[\d\W_]*", low[len(word):]) is not None
+
+    personal = {str(username or "").strip().lower(), str(name or "").strip().lower()} - {""}
+    if len(set(low)) <= 2 or (pw.isdigit() and len(pw) < 12) or any(variant(w) for w in COMMON_PW | personal):
+        raise ValueError("Mot de passe trop facile à deviner : évitez les mots courants, les suites de chiffres "
+                         "et votre identifiant (une courte phrase est idéale)")
+
+
+def clean_username(v):
+    if not isinstance(v, str):
+        raise ValueError("Identifiant invalide")
+    n = v.strip().lower()
+    if not USERNAME_RE.fullmatch(n):
+        raise ValueError("Identifiant invalide : lettres, chiffres, point, tiret, @ ou _ (40 caractères au plus, sans espace)")
+    return n
+
+
+def clean_name(v, default):
+    if v is None:
+        return default
+    if not isinstance(v, str):
+        raise ValueError("Nom invalide")
+    v = v.strip()[:60]
+    return v or default
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -367,39 +449,62 @@ def check_token(tok):
 
 
 # ----------------------------------------------------------------- temps réel
+def _put(q, data):
+    try:
+        q.put_nowait(data)
+    except Exception:
+        pass
+
+
+def live_subscribers():
+    """Abonnés au temps réel avec leur compte ACTUEL (rôle, désactivation…), ou None si leur session n'est plus
+    valable : ceux-là reçoivent seulement un signal de fermeture, jamais les données."""
+    with LOCK:
+        subs = list(SUBSCRIBERS.items())
+    out = []
+    for q, s in subs:
+        u = check_token(s["tok"])
+        if u is None:
+            _put(q, CLOSE)
+        else:
+            out.append((q, u))
+    return out
+
+
 def broadcast(msg):
     data = json.dumps(msg, ensure_ascii=False)
-    with LOCK:
-        subs = list(SUBSCRIBERS.keys())
-    for q in subs:
-        try:
-            q.put_nowait(data)
-        except Exception:
-            pass
+    for q, _u in live_subscribers():
+        _put(q, data)
 
 
 def presence_list():
     with LOCK:
         seen, out = set(), []
-        for u in SUBSCRIBERS.values():
+        for s in SUBSCRIBERS.values():
+            u = s["user"]
             if u["id"] not in seen:
                 seen.add(u["id"])
                 out.append({"id": u["id"], "name": u["name"], "color": u.get("color")})
     return out
 
 
+def broadcast_presence():
+    """Qui est connecté : un prestataire ne voit pas la liste des comptes, il ne voit donc que lui-même."""
+    users = presence_list()
+    full = json.dumps({"type": "presence", "users": users}, ensure_ascii=False)
+    for q, u in live_subscribers():
+        _put(q, full if u.get("role") != "tech" else
+             json.dumps({"type": "presence", "users": [x for x in users if x["id"] == u["id"]]}, ensure_ascii=False))
+
+
 def broadcast_users():
     with LOCK:
         users = [public_user(u) for u in STATE["users"]]
-        subs = list(SUBSCRIBERS.items())
     full = json.dumps({"type": "users", "users": users}, ensure_ascii=False)
-    for q, u in subs:
+    for q, u in live_subscribers():
         # un prestataire ne reçoit que son propre compte
-        data = full if u.get("role") != "tech" else json.dumps({"type": "users", "users": [x for x in users if x["id"] == u["id"]]}, ensure_ascii=False)
-        try:
-            q.put_nowait(data)
-        except Exception:
-            pass
+        _put(q, full if u.get("role") != "tech" else
+             json.dumps({"type": "users", "users": [x for x in users if x["id"] == u["id"]]}, ensure_ascii=False))
 
 
 # ----------------------------------------------------------------- contrôle des champs
@@ -416,7 +521,11 @@ FIELD_RULES = {
     "time": re.compile(r"(\d{1,2}:\d{2})?"),
 }
 for _k in ("status", "type", "v", "period", "code", "short", "team"):
-    FIELD_RULES[_k] = re.compile(r"[^<>\"'`\\]{0,60}")
+    FIELD_RULES[_k] = re.compile(r"[^<>\"'`\\\x00-\x1f\x7f]{0,60}")  # ni balise, ni guillemet, ni retour à la ligne caché
+FIELD_RULES["icon"] = re.compile(r"[^<>\"'`\\\x00-\x1f\x7f&]{0,16}")   # pictogramme d'un jour férié (emoji)
+FIELD_RULES["letter"] = re.compile(r"[^<>\"'`\\\x00-\x1f\x7f&]{0,4}")  # lettre d'une commune principale
+COORD = re.compile(r"-?\d{1,3}(\.\d{1,8})?")
+LOG_KIND = re.compile(r"[a-z]{1,20}")
 
 
 def check_fields(obj, where="élément"):
@@ -434,11 +543,105 @@ def check_fields(obj, where="élément"):
         raise ValueError(f"Valeur refusée pour « techIds » ({where})")
 
 
+def _check_tree(val, where, depth=0):
+    if depth > 6:
+        raise ValueError(f"Paramètres trop imbriqués ({where})")
+    if isinstance(val, dict):
+        check_fields(val, where)
+        for k, v in val.items():
+            if isinstance(v, (dict, list)):
+                _check_tree(v, where + " › " + str(k)[:30], depth + 1)
+    elif isinstance(val, list):
+        for x in val:
+            if isinstance(x, (dict, list)):
+                _check_tree(x, where, depth + 1)
+
+
 def check_settings(st):
+    if not isinstance(st, dict):
+        raise ValueError("Paramètres invalides")
     for key, val in st.items():
-        if isinstance(val, list):
-            for x in val:
-                check_fields(x, "paramètres : " + key)
+        if isinstance(val, (dict, list)):  # y compris les listes rangées dans une rubrique (jours fériés ajoutés…)
+            _check_tree(val, "paramètres : " + str(key)[:30])
+    w = st.get("weather")
+    if isinstance(w, dict):
+        for k in ("lat", "lon"):
+            v = w.get(k)
+            if v is not None and not (isinstance(v, (int, float)) and not isinstance(v, bool)) and not COORD.fullmatch(str(v)):
+                raise ValueError(f"Valeur refusée pour « {k} » (paramètres : météo)")
+
+
+def check_user_record(u, where="compte"):
+    """Compte lu dans une sauvegarde : mêmes règles qu'à la création."""
+    if not isinstance(u, dict) or not isinstance(u.get("id"), str) or not SAFE_ID.fullmatch(u["id"]):
+        raise ValueError(f"Compte invalide ({where})")
+    # identifiants anciens : on tolère les espaces, jamais les caractères qui permettraient d'injecter du code
+    if not isinstance(u.get("username"), str) or not re.fullmatch(r"[^<>\"'`\\\x00-\x1f\x7f]{1,40}", u["username"].strip()):
+        raise ValueError(f"Identifiant invalide ({where})")
+    if u.get("role") not in ROLES:
+        raise ValueError(f"Rôle invalide ({where})")
+    if u.get("name") is not None and not isinstance(u.get("name"), str):
+        raise ValueError(f"Nom invalide ({where})")
+    check_fields({"color": u.get("color"), "techId": u.get("techId")}, where)
+
+
+def check_backup(db):
+    """Sauvegarde à restaurer : mêmes contrôles que pour les modifications faites dans l'appli."""
+    try:
+        for col in COLLECTIONS:
+            items = db.get(col)
+            if items is None:
+                continue
+            if not isinstance(items, list):
+                raise ValueError(f"rubrique « {col} » invalide")
+            for it in items:
+                if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not SAFE_ID.fullmatch(it["id"]):
+                    raise ValueError(f"identifiant invalide dans « {col} »")
+                check_fields(it, col)
+        if db.get("settings") is not None:
+            check_settings(db["settings"])
+        users = db.get("users")
+        if users is not None:
+            if not isinstance(users, list):
+                raise ValueError("liste des comptes invalide")
+            for u in users:
+                check_user_record(u, "comptes")
+        if db.get("log") is not None and not isinstance(db["log"], list):
+            raise ValueError("historique invalide")
+    except RecursionError:
+        raise ValueError("Sauvegarde refusée : contenu trop imbriqué") from None
+    except ValueError as e:
+        raise ValueError("Sauvegarde refusée : " + str(e)) from None
+
+
+def clean_log_ref(ref):
+    """Référence d'une ligne d'historique (« ouvrir l'élément ») : uniquement des valeurs techniques sûres."""
+    if not isinstance(ref, dict):
+        return None
+    out = {}
+    if ref.get("col") in COLLECTIONS:
+        out["col"] = ref["col"]
+    if isinstance(ref.get("id"), str) and SAFE_ID.fullmatch(ref["id"]):
+        out["id"] = ref["id"]
+    if isinstance(ref.get("date"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", ref["date"]):
+        out["date"] = ref["date"]
+    return out or None
+
+
+def clean_log_entry(e):
+    """Ligne d'historique lue dans une sauvegarde."""
+    if not isinstance(e, dict):
+        return None
+    kind = e.get("kind")
+    return {
+        "id": e["id"] if isinstance(e.get("id"), str) and SAFE_ID.fullmatch(e["id"]) else "l_" + secrets.token_hex(6),
+        "t": str(e.get("t") or "")[:40],
+        "by": str(e.get("by") or "")[:80],
+        "uid": e["uid"] if isinstance(e.get("uid"), str) and SAFE_ID.fullmatch(e["uid"]) else None,
+        "kind": kind if isinstance(kind, str) and LOG_KIND.fullmatch(kind) else "edit",
+        "text": str(e.get("text") or "")[:600],
+        "ref": clean_log_ref(e.get("ref")),
+    }
 
 
 # ----------------------------------------------------------------- opérations
@@ -488,15 +691,15 @@ def apply_ops(ops, user):
 def add_log(user, log):
     if not isinstance(log, dict):
         return None
-    ref = log.get("ref") if isinstance(log.get("ref"), dict) else None
+    kind = log.get("kind", "edit")
     entry = {
         "id": "l_" + secrets.token_hex(6),
         "t": now_iso(),
         "by": user.get("name") if user else "Système",
         "uid": user.get("id") if user else None,
-        "kind": str(log.get("kind", "edit"))[:20],
+        "kind": kind if isinstance(kind, str) and LOG_KIND.fullmatch(kind) else "edit",
         "text": str(log.get("text", ""))[:600],
-        "ref": ref,
+        "ref": clean_log_ref(log.get("ref")),
     }
     STATE["log"].append(entry)
     if len(STATE["log"]) > LOG_CAP:
@@ -550,11 +753,9 @@ def snapshot_for_client(user=None):
 def broadcast_ops(msg):
     """Diffuse des modifications : un prestataire ne reçoit que ce qu'il a le droit de voir."""
     full = json.dumps(msg, ensure_ascii=False)
-    with LOCK:
-        subs = list(SUBSCRIBERS.items())
     cache = {}
     changes_scope = any(op.get("col") in ("settings", "technicians") for op in msg.get("ops") or [])
-    for q, u in subs:
+    for q, u in live_subscribers():  # rôle actuel : un planificateur devenu prestataire ne reçoit plus tout
         ids = visible_techs(u)
         if ids is None:
             data = full
@@ -613,6 +814,10 @@ def public_path(path):
     return full
 
 
+class TooLarge(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PlanTech"
     sys_version = ""
@@ -650,15 +855,27 @@ class Handler(BaseHTTPRequestHandler):
     def err(self, status, msg):
         self.json({"error": msg}, status)
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
+        """Contenu JSON de la requête : toujours un objet, jamais plus de « limit » octets lus."""
         self._body_read = True
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int((self.headers.get("Content-Length") or "0").strip())
+        except ValueError:
+            n = -1
         if n < 0:
+            self.close_connection = True
             raise ValueError("Longueur de requête invalide")
-        if n > MAX_BODY:
-            raise ValueError("Requête trop volumineuse")
+        if n > limit:
+            self.close_connection = True  # on ne lit pas le surplus : la connexion sera fermée après la réponse
+            raise TooLarge()
         raw = self.rfile.read(n) if n else b"{}"
-        return json.loads(raw.decode("utf-8") or "{}")
+        try:
+            obj = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, RecursionError):  # JSON illisible, encodage faux, imbrication démesurée
+            raise ValueError("Requête invalide : contenu illisible") from None
+        if not isinstance(obj, dict):
+            raise ValueError("Requête invalide : un objet JSON est attendu")
+        return obj
 
     def auth(self, token=None):
         h = self.headers.get("Authorization") or ""
@@ -699,8 +916,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.static(path)
         except PermissionError as e:
             return self.err(403, str(e))
+        except TooLarge:
+            return self.err(413, "Requête trop volumineuse")
         except ValueError as e:
-            return self.err(400, str(e))
+            # nos propres messages (en français) sont affichés ; ceux de Python (conversion, encodage…) jamais
+            return self.err(400, str(e) if type(e) is ValueError and not str(e).startswith("invalid literal") else "Requête invalide")
+        except RecursionError:
+            return self.err(400, "Requête invalide")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         except Exception as e:
@@ -747,33 +969,37 @@ class Handler(BaseHTTPRequestHandler):
                                   for u in STATE["users"] if not u.get("disabled")])
 
         if head == "login" and method == "POST":
+            # Blocage : 10 échecs sur un même compte, ou 30 tous comptes confondus, depuis un même poste en 10 minutes.
+            # Une connexion réussie (à un autre compte, par exemple celui de l'attaquant) ne remet pas les compteurs à zéro.
             ip = self.client_address[0]
-            recent = [t for t in FAILED.get(ip, []) if t > time.time() - 600]
-            if len(recent) >= 10:
+            b = self.body(SMALL_BODY)
+            name = b.get("username", "")
+            name = name.strip().lower()[:80] if isinstance(name, str) else ""
+            pw = b.get("password", "")
+            pw = pw if isinstance(pw, str) and len(pw) <= MAX_PW else ""
+            acct = ip + "|" + name
+            if too_many_failures((ip, FAIL_PER_IP), (acct, FAIL_PER_ACCOUNT)):
                 return self.err(429, "Trop de tentatives. Réessayez dans quelques minutes.")
-            b = self.body()
             with LOCK:
-                u = find_user(username=b.get("username", ""))
-                good_pw = verify_pw(b.get("password", ""), u.get("pass") if u else DUMMY_HASH)
+                u = find_user(username=name) if name else None
+                good_pw = verify_pw(pw, u.get("pass") if u else DUMMY_HASH)
                 ok = bool(u) and not u.get("disabled") and good_pw
                 if ok and not str(u.get("pass", "")).startswith("pbkdf2$"):
-                    u["pass"] = hash_pw(b.get("password", ""))
+                    u["pass"] = hash_pw(pw)
                     DIRTY.set()
             if not ok:
-                FAILED[ip] = recent + [time.time()]
-                if len(FAILED) > 5000:  # oublier les adresses qui n'ont plus d'échec récent
-                    for k in [k for k, v in list(FAILED.items()) if not v or v[-1] < time.time() - 600]:
-                        FAILED.pop(k, None)
+                note_failure(ip, acct)
                 time.sleep(0.4)
                 return self.err(401, "Identifiant ou mot de passe incorrect")
-            FAILED.pop(ip, None)
+            clear_failures(acct)
             return self.json({"token": make_token(u), "user": public_user(u)})
 
         if head == "events" and method == "GET":
-            user = self.auth((qs.get("token") or [""])[0])
+            tok = (qs.get("token") or [""])[0]
+            user = self.auth(tok)
             if not user:
                 return self.err(401, "Session expirée")
-            return self.events(user)
+            return self.events(user, tok)
 
         user = self.auth()
         if not user:
@@ -789,7 +1015,10 @@ class Handler(BaseHTTPRequestHandler):
         if head == "log" and method == "GET":
             if visible_techs(user) is not None:
                 return self.json({"items": [], "total": 0})
-            offset = int((qs.get("offset") or ["0"])[0])
+            try:
+                offset = max(0, int((qs.get("offset") or ["0"])[0]))
+            except ValueError:
+                raise ValueError("Paramètre « offset » invalide") from None
             with LOCK:
                 L = STATE["log"]
                 end = max(0, len(L) - offset)
@@ -807,23 +1036,32 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"ok": True, "rev": rev, "log": entry})
 
         if head == "password" and method == "POST":
-            b = self.body()
+            b = self.body(SMALL_BODY)
             target_id = b.get("userId") or user["id"]
-            new = str(b.get("new") or "")
-            if len(new) < MIN_PW:
-                raise ValueError(f"Le mot de passe doit contenir au moins {MIN_PW} caractères")
+            new = b.get("new") or ""
             with LOCK:
-                target = find_user(uid=target_id)
+                target = find_user(uid=target_id) if isinstance(target_id, str) else None
                 if not target:
                     return self.err(404, "Compte introuvable")
-                if target["id"] == user["id"]:
-                    if not verify_pw(str(b.get("old") or ""), target.get("pass")):
-                        return self.err(403, "Mot de passe actuel incorrect")
-                    target["mustChange"] = False
-                elif role != "admin":
+                if target["id"] != user["id"] and role != "admin":
                     raise PermissionError("Réservé aux administrateurs")
-                else:
-                    target["mustChange"] = True
+            if target["id"] == user["id"]:
+                # avec une session volée, on ne doit pas pouvoir deviner l'ancien mot de passe à l'infini
+                key = "mdp|" + user["id"]
+                if too_many_failures((key, FAIL_PER_ACCOUNT)):
+                    return self.err(429, "Trop de tentatives. Réessayez dans quelques minutes.")
+                old = b.get("old") or ""
+                if not isinstance(old, str) or len(old) > MAX_PW or not verify_pw(old, target.get("pass")):
+                    note_failure(key)
+                    time.sleep(0.4)
+                    return self.err(403, "Mot de passe actuel incorrect")
+                clear_failures(key)
+            check_new_password(new, target.get("username", ""), target.get("name", ""))
+            with LOCK:
+                target = find_user(uid=target["id"])
+                if not target:
+                    return self.err(404, "Compte introuvable")
+                target["mustChange"] = target["id"] != user["id"]
                 target["pass"] = hash_pw(new)
                 target["tv"] = int(target.get("tv", 0)) + 1
                 add_log(user, {"kind": "user", "text": f"Mot de passe modifié : {target.get('name')}"})
@@ -837,21 +1075,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise PermissionError("Réservé aux administrateurs")
             uid = parts[1] if len(parts) > 1 else None
             if method == "POST" and not uid:
-                b = self.body()
-                username = str(b.get("username") or "").strip().lower()
-                if not username or len(username) > 40:
-                    raise ValueError("Identifiant invalide")
+                b = self.body(SMALL_BODY)
+                username = clean_username(b.get("username"))
                 if b.get("role") not in ROLES:
                     raise ValueError("Rôle invalide")
                 check_fields({"color": b.get("color"), "techId": b.get("techId")}, "compte")
-                pw = str(b.get("password") or "")
-                if len(pw) < MIN_PW:
-                    raise ValueError(f"Mot de passe trop court ({MIN_PW} caractères minimum)")
+                name = clean_name(b.get("name"), username)
+                check_new_password(b.get("password") or "", username, name)
+                pw = b["password"]
                 with LOCK:
                     if find_user(username=username):
                         raise ValueError("Cet identifiant existe déjà")
                     nu = {"id": "u_" + secrets.token_hex(5), "username": username,
-                          "name": str(b.get("name") or username)[:60], "role": b["role"],
+                          "name": name, "role": b["role"],
                           "techId": b.get("techId") or None, "color": b.get("color") or "#6366f1",
                           "pass": hash_pw(pw), "mustChange": True, "tv": 0}
                     STATE["users"].append(nu)
@@ -860,7 +1096,7 @@ class Handler(BaseHTTPRequestHandler):
                 broadcast_users()
                 return self.json({"ok": True, "user": public_user(nu)})
             if uid and method == "PUT":
-                b = self.body()
+                b = self.body(SMALL_BODY)
                 with LOCK:
                     t = find_user(uid=uid)
                     if not t:
@@ -868,6 +1104,12 @@ class Handler(BaseHTTPRequestHandler):
                     if "role" in b and b["role"] not in ROLES:
                         raise ValueError("Rôle invalide")
                     check_fields({"color": b.get("color"), "techId": b.get("techId")}, "compte")
+                    if "name" in b:
+                        b["name"] = clean_name(b["name"], t.get("name") or t.get("username"))
+                    if "disabled" in b and not isinstance(b["disabled"], bool):
+                        raise ValueError("Valeur invalide pour « désactivé »")
+                    if "username" in b and b["username"] != t.get("username"):
+                        b["username"] = clean_username(b["username"])
                     admins = [u for u in STATE["users"] if u.get("role") == "admin" and not u.get("disabled")]
                     demote = (b.get("role", t["role"]) != "admin" or b.get("disabled")) and t.get("role") == "admin"
                     if demote and len(admins) <= 1:
@@ -876,7 +1118,7 @@ class Handler(BaseHTTPRequestHandler):
                         if k in b:
                             t[k] = b[k]
                     if "username" in b:
-                        nn = str(b["username"]).strip().lower()
+                        nn = b["username"]
                         other = find_user(username=nn)
                         if other and other["id"] != t["id"]:
                             raise ValueError("Cet identifiant existe déjà")
@@ -918,17 +1160,20 @@ class Handler(BaseHTTPRequestHandler):
             db = b.get("db")
             if not isinstance(db, dict) or not isinstance(db.get("interventions"), list) or not isinstance(db.get("technicians"), list):
                 raise ValueError("Fichier de sauvegarde invalide")
+            check_backup(db)
             daily_backup(force=True)
             with LOCK:
                 keep_users = STATE["users"]
                 new_state = migrate(db)
+                new_state["log"] = [e for e in (clean_log_entry(x) for x in new_state["log"]) if e][-LOG_CAP:]
                 if not new_state.get("users"):
                     new_state["users"] = keep_users
                 for u in new_state["users"]:
-                    if not u.get("pass"):
-                        u["pass"] = hash_pw("planning")
+                    if not u.get("pass"):  # jamais un mot de passe connu de tous : l'administrateur en redonne un
+                        u["pass"] = hash_pw(secrets.token_urlsafe(24))
                         u["mustChange"] = True
-                if not any(u.get("role") == "admin" for u in new_state["users"]):
+                        u["tv"] = int(u.get("tv", 0)) + 1
+                if not any(u.get("role") == "admin" and not u.get("disabled") for u in new_state["users"]):
                     new_state["users"] = keep_users
                 STATE.clear()
                 STATE.update(new_state)
@@ -940,7 +1185,7 @@ class Handler(BaseHTTPRequestHandler):
 
         return self.err(404, "Route inconnue")
 
-    def events(self, user):
+    def events(self, user, tok):
         q = queue.Queue(maxsize=1000)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -949,24 +1194,28 @@ class Handler(BaseHTTPRequestHandler):
         security_headers(self)
         self.end_headers()
         with LOCK:
-            SUBSCRIBERS[q] = public_user(user)
-        broadcast({"type": "presence", "users": presence_list()})
+            SUBSCRIBERS[q] = {"tok": tok, "user": public_user(user)}
+        broadcast_presence()
         try:
             self.wfile.write(b"retry: 3000\n: hello\n\n")
             self.wfile.flush()
             while True:
                 try:
                     msg = q.get(timeout=15)
-                    self.wfile.write(("data: " + msg + "\n\n").encode("utf-8"))
                 except queue.Empty:
-                    self.wfile.write(b": ping\n\n")
+                    msg = None
+                # session revérifiée avant chaque envoi : compte désactivé, rôle changé, mot de passe changé → flux coupé
+                if msg == CLOSE or check_token(tok) is None:
+                    break
+                self.wfile.write(b": ping\n\n" if msg is None else ("data: " + msg + "\n\n").encode("utf-8"))
                 self.wfile.flush()
         except Exception:
             pass
         finally:
             with LOCK:
                 SUBSCRIBERS.pop(q, None)
-            broadcast({"type": "presence", "users": presence_list()})
+            self.close_connection = True
+            broadcast_presence()
 
 
 def send_ca(h):
@@ -980,7 +1229,7 @@ def send_ca(h):
     h.send_header("Content-Disposition", 'attachment; filename="PlanTech-certificat.crt"')
     h.send_header("Content-Length", str(len(data)))
     h.send_header("Cache-Control", "no-store")
-    security_headers(h)
+    security_headers(h, tls=not isinstance(h, RedirectHandler))
     h.end_headers()
     if h.command != "HEAD":
         h.wfile.write(data)
@@ -1009,7 +1258,7 @@ class RedirectHandler(BaseHTTPRequestHandler):
         self.send_header("Location", "https://" + host + path)
         self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
-        security_headers(self)
+        security_headers(self, tls=False)
         self.end_headers()
         drain_body(self, 64 << 10)
 
@@ -1021,6 +1270,40 @@ class PlanTechServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     ssl_ctx = None
+    _conn_lock = threading.Lock()
+    _conns = {}  # adresse -> connexions en cours
+
+    def process_request(self, request, client_address):
+        """Un même poste ne peut pas ouvrir des centaines de connexions et épuiser le serveur pour les autres."""
+        ip = client_address[0]
+        with self._conn_lock:
+            n = self._conns.get(ip, 0)
+            if n >= MAX_CONN_PER_IP:
+                n = None
+            else:
+                self._conns[ip] = n + 1
+        if n is None:
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._release(ip)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._release(client_address[0])
+
+    def _release(self, ip):
+        with self._conn_lock:
+            n = self._conns.get(ip, 1) - 1
+            if n > 0:
+                self._conns[ip] = n
+            else:
+                self._conns.pop(ip, None)
 
     def finish_request(self, request, client_address):
         if self.ssl_ctx is None:

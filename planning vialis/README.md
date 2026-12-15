@@ -325,11 +325,11 @@ Si le nom ou l'adresse IP du serveur change, la fenêtre noire le signale. Relan
 - **Accès réseau.** Le serveur est joignable par **tous les postes du réseau** sur le port 8080. **Demandez l'accord du service informatique** avant de le faire tourner sur le réseau de l'entreprise. Pour un usage sur ce seul poste, lancez-le avec `--host 127.0.0.1`.
 - **Mots de passe.**
   - Stockés sous forme irréversible : PBKDF2-SHA256, 200 000 tours, sel aléatoire.
-  - 8 caractères minimum.
+  - 8 caractères minimum ; les mots de passe trop courants (« motdepasse », « azerty »…, avec ou sans chiffres à la fin), les suites de chiffres et l'identifiant lui-même sont refusés.
   - Un mot de passe provisoire unique par compte.
-- **Sessions.** Elles sont signées (HMAC-SHA256) et invalidées dès qu'un mot de passe est changé ou qu'un compte est désactivé.
+- **Sessions.** Elles sont signées (HMAC-SHA256) et invalidées dès qu'un mot de passe ou un rôle est changé, ou qu'un compte est désactivé (le temps réel est alors coupé aussitôt).
 - **Connexion.**
-  - 10 échecs de connexion en 10 minutes bloquent temporairement l'adresse.
+  - Depuis un même poste, 10 échecs sur un compte, ou 30 tous comptes confondus, en 10 minutes bloquent temporairement ce poste.
   - Le temps de réponse est le même, que l'identifiant existe ou non.
 - **Droits.** Ils sont vérifiés par le serveur à chaque action (administrateur, planificateur, lecture seule). Les prestataires ne reçoivent que ce qu'ils ont le droit de voir.
 - **Fichiers servis.** Seuls les fichiers de l'application sont servis : jamais `data/`, le code du serveur, `android/` ni `.git`.
@@ -343,6 +343,13 @@ Si le nom ou l'adresse IP du serveur change, la fenêtre noire le signale. Relan
 
 ```
 python -m unittest tests/test_securite.py -v
+python -m unittest tests/test_securite_avance.py -v
+```
+
+Un troisième jeu de tests ouvre l'application dans un vrai navigateur (Chromium) et vérifie qu'aucun texte piégé ne s'exécute ni ne s'insère dans les pages, ainsi que la politique de contenu et les exports. Il demande Node.js et Playwright :
+
+```
+node tests/test_navigateur.js
 ```
 
 Ces tests lancent le serveur sur une copie de l'application, avec une base neuve : les vraies données ne sont jamais touchées. Le détail des contrôles et des résultats est dans **`RAPPORT-SECURITE.md`**.

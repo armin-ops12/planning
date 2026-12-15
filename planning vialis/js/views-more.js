@@ -276,7 +276,7 @@
     rows.push([], ['Déco / Reco / Autre par commune'], ['Commune'].concat(s.decoTypes.map(t => t.short || t.code), ['Total']));
     cr.forEach(r => rows.push([r.label].concat(s.decoTypes.map(t => r.decos.filter(d => d.type === t.code).length), [r.decos.length])));
     const tag = [D.cf ? U.norm(Store.communeGroupLabel(D.cf)).replace(/[^a-z0-9]+/g, '-') : '', D.yf ? U.norm(D.yf).replace(/[^a-z0-9]+/g, '-') : ''].filter(Boolean).join('-');
-    U.download(`stats-${D.p}-${D.a}${tag ? '-' + tag : ''}.csv`, '\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+    U.download(`stats-${D.p}-${D.a}${tag ? '-' + tag : ''}.csv`, '\ufeff' + rows.map(r => r.map(c => `"${U.csvCell(c).replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
   };
 
   /* ================================================================ HISTORIQUE */
@@ -294,7 +294,7 @@
         const k = kinds[e.kind] || ['Action', 'sparkle', '#64748b'];
         const day = String(e.t).slice(0, 10); const sep = day !== lastDay ? `<div class="h-day">${U.cap(U.fmtLong(day))}</div>` : ''; lastDay = day;
         const u = Store.db.users.find(x => x.name === e.by);
-        return `${sep}<div class="h-row" ${e.ref && e.ref.date ? `data-action="goto-ref" data-date="${e.ref.date}" data-id="${e.ref.id || ''}"` : ''}>
+        return `${sep}<div class="h-row" ${e.ref && e.ref.date ? `data-action="goto-ref" data-date="${esc(e.ref.date)}" data-id="${esc(e.ref.id || '')}"` : ''}>
           <span class="h-ic" style="--c:${k[2]}">${U.ic(k[1])}</span>
           <span class="h-t">${new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
           <span class="h-by"><span class="av xs" style="--c:${(u && u.color) || '#64748b'}">${esc(U.initials(e.by))}</span>${esc(e.by)}</span>

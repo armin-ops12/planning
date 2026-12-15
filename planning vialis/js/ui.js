@@ -109,7 +109,7 @@
     clearTimeout(tipT);
     tipT = setTimeout(() => {
       if (!document.body.contains(t)) return;
-      tip.innerHTML = t.dataset.tip; document.body.appendChild(tip);
+      tip.innerHTML = U.tipHtml(t.dataset.tip); document.body.appendChild(tip);
       const r = t.getBoundingClientRect();
       let x = r.left + r.width / 2 - tip.offsetWidth / 2, y = r.top - tip.offsetHeight - 8;
       if (y < 4) y = r.bottom + 8;

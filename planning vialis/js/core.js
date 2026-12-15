@@ -59,6 +59,12 @@
   U.fmtDateTime = iso => { if (!iso) return ''; const d = new Date(iso); return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
 
   U.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Infobulle : l'attribut data-tip est relu en texte brut par le navigateur, il ne doit donc jamais être réinterprété
+  // comme du HTML. On échappe tout, puis on rétablit seulement le gras (<b>…</b>) que l'appli y met elle-même.
+  U.tipHtml = s => U.esc(s).replace(/&lt;(\/?)b&gt;/g, '<$1b>');
+  // Export tableur : une cellule qui commence par = + - @ (ou tabulation / retour) serait exécutée comme une formule
+  // par Excel ou LibreOffice. On la préfixe d'une apostrophe, sauf les nombres et numéros de téléphone ordinaires.
+  U.csvCell = v => { const s = String(v == null ? '' : v); return /^[=+\-@\t\r\n]/.test(s) && !/^[+-]?[\d\s.,()/:]+$/.test(s) ? "'" + s : s; };
   U.uid = p => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   U.clone = o => JSON.parse(JSON.stringify(o));
   U.norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -140,12 +146,14 @@
       { date: `${y}-12-26`, name: 'Saint-Étienne', icon: '⭐', local: true }
     ];
   };
+  /** Pictogramme d'un jour ajouté : affiché tel quel, donc sans aucun caractère HTML (et court) */
+  H.safeIcon = v => [...String(v || '').replace(/[<>&"'`\\\u0000-\u001f]/g, '')].slice(0, 4).join('') || '📌';
   /** Liste complète d'une année, y compris les jours désactivés (champ off) */
   H.listYear = y => {
     const cfg = (H._settings && H._settings.holidays) || { alsaceMoselle: true, disabled: [], custom: [] };
     const dis = new Set(cfg.disabled || []);
     const list = H.base(y).filter(h => !h.local || cfg.alsaceMoselle !== false).map(h => ({ ...h, off: dis.has(h.date) || dis.has('name:' + h.name) }));
-    (cfg.custom || []).filter(c => c.date && c.date.startsWith(y + '-')).forEach(c => list.push({ date: c.date, name: c.name || 'Fermeture', icon: c.icon || '📌', custom: true, off: false }));
+    (cfg.custom || []).filter(c => c.date && c.date.startsWith(y + '-')).forEach(c => list.push({ date: c.date, name: c.name || 'Fermeture', icon: H.safeIcon(c.icon), custom: true, off: false }));
     return list.sort((a, b) => a.date.localeCompare(b.date));
   };
   H.year = y => {

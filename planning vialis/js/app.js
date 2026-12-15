@@ -313,7 +313,7 @@
     const head = ['Date', 'Jour', 'Heure', 'Fin', 'Créneaux', 'Techniciens', 'V', 'Nom', 'Adresse', 'Commune', 'Type', 'Libellé', 'Statut', 'Urgent', 'Procable', 'Téléphone', 'Référence', 'Notes'];
     const rows = items.map(i => { const sl = Store.itemSlots(i); return [U.dmy(i.date), U.dayLong(i.date), U.tl(i.time), U.tl(Cal.endTime(sl, sl.indexOf(i.time), i.span || 1)), i.span || 1, i.techIds.map(Store.techName).join(' + '), i.v, i.name, i.address, i.commune, i.type, Store.type(i.type).label, Store.status(i.status).label, i.urgent ? 'OUI' : '', i.procable ? 'OUI' : '', i.phone, i.ref, i.notes]; });
     const decos = Store.db.decos.filter(d => d.date >= from && d.date <= to).map(d => [U.dmy(d.date), U.dayLong(d.date), 'Déco/Reco', '', '', Store.techName(d.techId), d.v, d.name, d.address, d.commune, d.type, Store.decoType(d.type).label, Store.status(d.status).label, '', '', '', '', d.notes]);
-    const csv = '﻿' + [head].concat(rows, decos).map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const csv = '﻿' + [head].concat(rows, decos).map(r => r.map(c => `"${U.csvCell(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     U.download(`planning_${from}_${to}.csv`, csv, 'text/csv;charset=utf-8');
     UI.toast(`${rows.length + decos.length} ligne(s) exportée(s)`, 'success');
   };
@@ -322,7 +322,7 @@
     const from = U.monday(App.cur), to = U.addDays(from, 7 * 8);
     const items = Store.itemsBetween(from, to).filter(i => i.techIds.includes(techId) && i.status !== 'annule');
     const f = (d, t2) => d.replace(/-/g, '') + 'T' + t2.replace(':', '') + '00';
-    const escI = s => String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
+    const escI = s => String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\r\n|\r|\n/g, '\\n').replace(/[\u0000-\u001f\u007f]/g, ' ');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PlanTech//Planning//FR', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:Planning ${escI(t.name)}`];
     items.forEach(i => {
       const sl = Store.itemSlots(i); const end = Cal.endTime(sl, sl.indexOf(i.time), i.span || 1);
@@ -346,7 +346,7 @@
       if (c && Date.now() - c.t < 3 * 3600e3) { App.weather = c.d; App.renderChrome(); return; }
     } catch (e) { /* cache invalide */ }
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&forecast_days=14`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${+w.lat || 0}&longitude=${+w.lon || 0}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&forecast_days=14`;
       const r = await fetch(url); if (!r.ok) return;
       const j = await r.json(); const d = {};
       (j.daily.time || []).forEach((t, i) => { d[t] = { code: j.daily.weather_code[i], max: j.daily.temperature_2m_max[i], min: j.daily.temperature_2m_min[i] }; });
@@ -567,8 +567,13 @@
     });
     setTimeout(() => (profiles.length ? null : f.elements.u.focus()), 100);
   };
-  App.logout = () => { Store.logout(); UI.closeAll(); UI.closePop(); App.showLogin(); };
-  App.sessionExpired = () => { if (!Store.user) return; Store.logout(); App.showLogin('Session expirée ou compte modifié : reconnectez-vous.'); };
+  // À la déconnexion, le planning ne reste pas dans la page derrière l'écran de connexion (serveur : il sera rechargé)
+  App.forget = () => {
+    UI.closeAll(); UI.closePop(); U.$('#view').innerHTML = '';
+    if (Store.mode === 'server' && Store.db) ['interventions', 'decos', 'blocks', 'memos', 'extraSlots', 'users', 'log'].forEach(k => { if (Array.isArray(Store.db[k])) Store.db[k] = []; });
+  };
+  App.logout = () => { Store.logout(); App.forget(); App.showLogin(); };
+  App.sessionExpired = () => { if (!Store.user) return; Store.logout(); App.forget(); App.showLogin('Session expirée ou compte modifié : reconnectez-vous.'); };
 
   /* ---------------------------------------------------------------- démarrage de l'application */
   App.start = () => {
