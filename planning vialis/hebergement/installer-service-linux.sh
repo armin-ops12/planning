@@ -25,7 +25,7 @@ CONF_DIR=/etc/plantech
 CONF="$CONF_DIR/plantech.conf"
 UNIT=/etc/systemd/system/plantech.service
 SVC_USER=plantech
-APP_FILES=(server.py certificats.py index.html mobile.html manifest.webmanifest sw.js PlanTech.apk)
+APP_FILES=(server.py certificats.py index.html README.md)
 APP_DIRS=(js css assets hebergement)
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

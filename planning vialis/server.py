@@ -63,13 +63,10 @@ MAX_CONN_PER_IP = 100      # connexions simultanées d'un même poste
 LOG_CAP = 10000
 LOG_SEND = 600
 BACKUP_KEEP = 60
-STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt", ".md",
-              ".webmanifest", ".apk"}  # appli mobile : manifeste d'installation et appli Android
-# Seuls ces fichiers et dossiers sont servis : jamais data/, le code du serveur, android/, .git…
-PUBLIC_FILES = {"index.html", "mobile.html", "manifest.webmanifest", "sw.js", "PlanTech.apk"}
+STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt"}
+# Seuls ces fichiers et dossiers sont servis : jamais data/, le code du serveur, .git…
+PUBLIC_FILES = {"index.html"}
 PUBLIC_DIRS = {"js", "css", "assets"}
-mimetypes.add_type("application/manifest+json", ".webmanifest")
-mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 
 COLLECTIONS = ("interventions", "decos", "blocks", "memos", "technicians", "extraSlots")
 ROLE_COLS = {
@@ -93,7 +90,7 @@ HSTS = False
 # En-têtes de sécurité envoyés avec chaque réponse.
 # CSP : seuls les fichiers du planning s'exécutent ; seule sortie autorisée : la météo (Open-Meteo).
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "font-src 'self' data:; connect-src 'self' https://api.open-meteo.com; manifest-src 'self'; worker-src 'self'; "
+       "font-src 'self' data:; connect-src 'self' https://api.open-meteo.com; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -833,7 +830,7 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, ctype="application/json; charset=utf-8", extra=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
-        compressed = ctype.startswith(("image/png", "image/jpeg", "image/webp", "application/vnd.android"))  # déjà compressés (APK compris)
+        compressed = ctype.startswith(("image/png", "image/jpeg", "image/webp"))  # déjà compressés
         if len(body) > 2048 and not compressed and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             body = gzip.compress(body, 6)
             extra = dict(extra or {}, **{"Content-Encoding": "gzip"})
@@ -935,8 +932,6 @@ class Handler(BaseHTTPRequestHandler):
     def static(self, path):
         if path in ("", "/"):
             path = "/index.html"
-        elif path.rstrip("/") in ("/mobile", "/m"):  # adresse courte de la version mobile
-            path = "/mobile.html"
         elif path in ("/certificat", "/certificat.crt"):  # certificat de l'autorité locale, à installer sur les appareils
             return send_ca(self)
         full = public_path(path)
@@ -946,7 +941,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             data = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml", "application/manifest+json"):
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json", "image/svg+xml"):
             ctype += "; charset=utf-8"
         if ext == ".js":
             ctype = "text/javascript; charset=utf-8"
@@ -1448,7 +1443,7 @@ def main():
         print(f"  Depuis le réseau   : {scheme}://{ip}:{args.port}")
     if ctx and TLS.get("mode") == "auto":
         print("\n  HTTPS : certificat fabriqué sur place" + (" (nouveau)" if TLS.get("created") else "") + f", valable jusqu'au {TLS['not_after'][:10]}.")
-        print("  À installer une fois sur chaque ordinateur et téléphone : " + TLS["ca"])
+        print("  À installer une fois sur chaque poste : " + TLS["ca"])
         print(f"    (aussi téléchargeable à l'adresse {scheme}://<adresse-du-serveur>:{args.port}/certificat)")
         print("  Empreinte SHA-256 à vérifier : " + TLS["fingerprint"])
         if TLS.get("missing"):

@@ -1,6 +1,6 @@
 /* PlanTech — données de départ (utilisées UNE seule fois, à la création de la base).
  * Le bloc entre SEED_START et SEED_END doit rester du JSON strict : le serveur Python le lit aussi.
- * Mot de passe initial de tous les comptes : voir README.md (changement obligatoire à la 1re connexion).
+ * Avec le serveur, chaque compte reçoit un mot de passe provisoire au premier lancement (voir README.md).
  */
 window.PLAN_SEED = /*SEED_START*/{
   "settings": {
@@ -77,98 +77,9 @@ window.PLAN_SEED = /*SEED_START*/{
     { "id": "u_jose", "username": "jose", "name": "José", "role": "tech", "techId": "t_jose", "color": "#10b981", "password": "planning" },
     { "id": "u_jerome", "username": "jerome", "name": "Jérôme", "role": "tech", "techId": "t_jerome", "color": "#f59e0b", "password": "planning" }
   ],
-  "interventions": [
-    { "id": "i_s01", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-26", "time": "08:15", "span": 2, "v": "C", "name": "MEUNIER", "address": "14 SORBIERS", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s02", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-26", "time": "10:15", "span": 1, "v": "C", "name": "LUCAS", "address": "8 PARC", "commune": "", "type": "REG", "status": "realise", "urgent": false },
-    { "id": "i_s03", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-26", "time": "11:15", "span": 1, "v": "C", "name": "BERNARD", "address": "10 PRES", "commune": "", "type": "AUT", "status": "realise", "urgent": false },
-    { "id": "i_s04", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-26", "time": "13:30", "span": 2, "v": "C", "name": "ROUSSEL", "address": "41 BOULEAUX", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s05", "demo": true, "techIds": ["t_jerome", "t_jose"], "date": "2026-10-26", "time": "15:30", "span": 2, "v": "C", "name": "BARBIER", "address": "20 HETRES", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s06", "demo": true, "techIds": ["t_jerome", "t_jose"], "date": "2026-10-27", "time": "08:15", "span": 4, "v": "C", "name": "THOMAS", "address": "18 CHENES", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s07", "demo": true, "techIds": ["t_jerome", "t_jose"], "date": "2026-10-27", "time": "13:30", "span": 2, "v": "C", "name": "MATHIEU", "address": "21 FOUGERES", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s08", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-27", "time": "15:30", "span": 2, "v": "C", "name": "MASSON", "address": "20 SOURCE", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s09", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "08:15", "span": 1, "v": "C", "name": "CLEMENT", "address": "16 TILLEULS", "commune": "", "type": "REG", "status": "realise", "urgent": false },
-    { "id": "i_s10", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "09:15", "span": 1, "v": "C", "name": "ROBERT", "address": "24 ERABLES", "commune": "", "type": "P3P", "status": "realise", "urgent": false },
-    { "id": "i_s11", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "10:15", "span": 2, "v": "C", "name": "LEMAIRE", "address": "35 LAVOIR", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s12", "demo": true, "techIds": ["t_jerome", "t_jose"], "date": "2026-10-28", "time": "13:30", "span": 1, "v": "C", "name": "GUERIN", "address": "3 GENETS", "commune": "", "type": "REF", "status": "realise", "urgent": false },
-    { "id": "i_s13", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "14:30", "span": 1, "v": "C", "name": "LAMBERT", "address": "11 MARRONNIERS", "commune": "", "type": "REG", "status": "realise", "urgent": false },
-    { "id": "i_s14", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "15:30", "span": 1, "v": "C", "name": "ANDRE", "address": "12 TREMBLES", "commune": "", "type": "REG", "status": "realise", "urgent": false },
-    { "id": "i_s15", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-28", "time": "16:30", "span": 1, "v": "H", "name": "BLANCHARD", "address": "18 PRAIRIE", "commune": "", "type": "P3P", "status": "realise", "urgent": false },
-    { "id": "i_s16", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "08:15", "span": 2, "v": "C", "name": "FRANCOIS", "address": "5 ALOUETTES", "commune": "", "type": "REF", "status": "planifie", "urgent": false },
-    { "id": "i_s17", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "10:15", "span": 1, "v": "C", "name": "MOREAU", "address": "18 SAULES", "commune": "", "type": "TV", "status": "planifie", "urgent": false },
-    { "id": "i_s18", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "11:15", "span": 1, "v": "C", "name": "JOLY", "address": "41 PLATANES", "commune": "", "type": "REC", "status": "planifie", "urgent": false },
-    { "id": "i_s19", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "13:30", "span": 1, "v": "C", "name": "FOURNIER", "address": "41 ROSEAUX", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s20", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "14:30", "span": 1, "v": "C", "name": "DUPONT", "address": "21 COQUELICOTS", "commune": "", "type": "P3P", "status": "planifie", "urgent": false },
-    { "id": "i_s21", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "15:30", "span": 1, "v": "C", "name": "SIMON", "address": "10 CHAMPS", "commune": "", "type": "REG", "status": "planifie", "urgent": false },
-    { "id": "i_s22", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-29", "time": "16:30", "span": 1, "v": "T", "name": "DUBOIS", "address": "18 GLYCINES", "commune": "", "type": "AVI", "status": "valide", "urgent": false },
-    { "id": "i_s23", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-30", "time": "08:15", "span": 1, "v": "C", "name": "RENARD", "address": "7 PONT", "commune": "", "type": "TV", "status": "planifie", "urgent": false },
-    { "id": "i_s24", "demo": true, "techIds": ["t_jerome", "t_jose"], "date": "2026-10-30", "time": "09:15", "span": 1, "v": "C", "name": "VINCENT", "address": "16 BLEUETS", "commune": "", "type": "REF", "status": "planifie", "urgent": false },
-    { "id": "i_s25", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-30", "time": "10:15", "span": 1, "v": "I", "name": "BONNET", "address": "20 STADE", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s26", "demo": true, "techIds": ["t_jerome"], "date": "2026-10-30", "time": "11:15", "span": 1, "v": "C", "name": "NICOLAS", "address": "4 RUISSEAU", "commune": "", "type": "REG", "status": "planifie", "urgent": false },
-    { "id": "i_s27", "demo": true, "techIds": ["t_jose"], "date": "2026-10-26", "time": "08:15", "span": 2, "v": "C", "name": "LEGRAND", "address": "33 VIOLETTES", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s28", "demo": true, "techIds": ["t_jose"], "date": "2026-10-26", "time": "10:15", "span": 2, "v": "C", "name": "NOEL", "address": "10 ECUREUILS", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s29", "demo": true, "techIds": ["t_jose"], "date": "2026-10-26", "time": "13:30", "span": 2, "v": "C", "name": "LAURENT", "address": "20 CHARMILLES", "commune": "", "type": "GP", "status": "realise", "urgent": false },
-    { "id": "i_s30", "demo": true, "techIds": ["t_jose"], "date": "2026-10-27", "time": "15:30", "span": 1, "v": "H", "name": "LEROY", "address": "14 JARDINS", "commune": "", "type": "REC", "status": "planifie", "urgent": false },
-    { "id": "i_s31", "demo": true, "techIds": ["t_jose"], "date": "2026-10-27", "time": "16:30", "span": 1, "v": "I", "name": "MICHEL", "address": "5 SAPINS", "commune": "", "type": "AUT", "status": "planifie", "urgent": false },
-    { "id": "i_s32", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "08:15", "span": 1, "v": "C", "name": "GARCIA", "address": "8 CIGOGNES", "commune": "", "type": "AUT", "status": "planifie", "urgent": false },
-    { "id": "i_s33", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "09:15", "span": 1, "v": "C", "name": "CARON", "address": "16 ACACIAS", "commune": "", "type": "REG", "status": "planifie", "urgent": false },
-    { "id": "i_s34", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "10:15", "span": 1, "v": "C", "name": "GAILLARD", "address": "6 MOULIN", "commune": "", "type": "REC", "status": "realise", "urgent": false },
-    { "id": "i_s35", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "11:15", "span": 1, "v": "C", "name": "COLIN", "address": "18 PEUPLIERS", "commune": "", "type": "REG", "status": "planifie", "urgent": false },
-    { "id": "i_s36", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "14:30", "span": 1, "v": "C", "name": "DUVAL", "address": "2 NOYERS", "commune": "", "type": "REG", "status": "planifie", "urgent": false },
-    { "id": "i_s37", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "15:30", "span": 1, "v": "C", "name": "BRUNET", "address": "4 VIGNES", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s38", "demo": true, "techIds": ["t_jose"], "date": "2026-10-28", "time": "16:30", "span": 1, "v": "C", "name": "MOREL", "address": "2 OSIERS", "commune": "", "type": "REG", "status": "realise", "urgent": false },
-    { "id": "i_s39", "demo": true, "techIds": ["t_jose"], "date": "2026-10-29", "time": "13:30", "span": 2, "v": "C", "name": "AUBERT", "address": "18 VERVEINE", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s40", "demo": true, "techIds": ["t_jose"], "date": "2026-10-29", "time": "15:30", "span": 1, "v": "C", "name": "RICHARD", "address": "27 PRESSOIR", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s41", "demo": true, "techIds": ["t_jose"], "date": "2026-10-29", "time": "16:30", "span": 1, "v": "C", "name": "DUFOUR", "address": "24 MUGUET", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_s42", "demo": true, "techIds": ["t_jose"], "date": "2026-10-30", "time": "08:15", "span": 1, "v": "S", "name": "MARTIN", "address": "4 MESANGES", "commune": "", "type": "TV", "status": "planifie", "urgent": false },
-    { "id": "i_s43", "demo": true, "techIds": ["t_jose"], "date": "2026-10-30", "time": "10:15", "span": 2, "v": "I", "name": "BERTRAND", "address": "30 VERGERS", "commune": "", "type": "RAC", "status": "planifie", "urgent": false },
-    { "id": "i_s44", "demo": true, "techIds": ["t_gael"], "date": "2026-10-26", "time": "09:15", "span": 1, "v": "F", "name": "HENRY", "address": "8 CAPUCINES", "commune": "", "type": "AUT", "status": "planifie", "urgent": false },
-    { "id": "i_s45", "demo": true, "techIds": ["t_gael"], "date": "2026-10-26", "time": "10:15", "span": 1, "v": "C", "name": "FONTAINE", "address": "9 HIRONDELLES", "commune": "", "type": "RAC", "status": "realise", "urgent": false },
-    { "id": "i_w01", "demo": true, "techIds": ["t_armin"], "date": "2026-12-07", "time": "08:15", "span": 1, "v": "C", "name": "BERNARD", "address": "14 RUE DES VOSGES", "commune": "Colmar", "type": "RAC", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w02", "demo": true, "techIds": ["t_armin"], "date": "2026-12-07", "time": "09:15", "span": 1, "v": "C", "name": "KELLER", "address": "3 RUE DU LADHOF", "commune": "Colmar", "type": "REG", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w03", "demo": true, "techIds": ["t_armin"], "date": "2026-12-07", "time": "10:15", "span": 2, "v": "I", "name": "FISCHER", "address": "21 RUE DE LA GARE", "commune": "Ingersheim", "type": "RAC", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w04", "demo": true, "techIds": ["t_armin"], "date": "2026-12-07", "time": "13:30", "span": 1, "v": "T", "name": "WEBER", "address": "8 GRAND RUE", "commune": "Turckheim", "type": "TV", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w05", "demo": true, "techIds": ["t_antonin"], "date": "2026-12-07", "time": "08:15", "span": 1, "v": "C", "name": "SCHNEIDER", "address": "45 AVENUE DE FRIBOURG", "commune": "Colmar", "type": "REC", "status": "realise", "urgent": true, "procable": true },
-    { "id": "i_w06", "demo": true, "techIds": ["t_antonin"], "date": "2026-12-07", "time": "10:15", "span": 1, "v": "", "name": "MEYER", "address": "6 RUE DES VIGNES", "commune": "Wintzenheim", "type": "REG", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w07", "demo": true, "techIds": ["t_quentin"], "date": "2026-12-07", "time": "13:30", "span": 2, "v": "H", "name": "HOFFMANN", "address": "2 RUE DE L'ILL", "commune": "Horbourg", "type": "RAC", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w08", "demo": true, "techIds": ["t_armin"], "date": "2026-12-08", "time": "08:15", "span": 1, "v": "C", "name": "ROTH", "address": "17 RUE DU MUSEE", "commune": "Colmar", "type": "NET", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w09", "demo": true, "techIds": ["t_armin"], "date": "2026-12-08", "time": "14:30", "span": 1, "v": "S", "name": "WOLF", "address": "9 RUE DES ECOLES", "commune": "Sundhoffen", "type": "REG", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w10", "demo": true, "techIds": ["t_antonin", "t_quentin"], "date": "2026-12-08", "time": "08:15", "span": 3, "v": "C", "name": "LES TILLEULS", "address": "30 RUE DE TURENNE", "commune": "Colmar", "type": "RAC", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w11", "demo": true, "techIds": ["t_cedric"], "date": "2026-12-08", "time": "10:15", "span": 1, "v": "C", "name": "LANG", "address": "5 RUE DE LA PAIX", "commune": "Colmar", "type": "AUT", "status": "realise", "urgent": true, "procable": false },
-    { "id": "i_w12", "demo": true, "techIds": ["t_armin"], "date": "2026-12-09", "time": "09:15", "span": 1, "v": "I", "name": "SCHMITT", "address": "11 RUE DES JARDINS", "commune": "Ingersheim", "type": "RAC", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w13", "demo": true, "techIds": ["t_loic"], "date": "2026-12-09", "time": "08:15", "span": 2, "v": "C", "name": "MARTIN", "address": "4 PLACE RAPP", "commune": "Colmar", "type": "RAC", "status": "realise", "urgent": false, "procable": true },
-    { "id": "i_w14", "demo": true, "techIds": ["t_cedric"], "date": "2026-12-09", "time": "13:30", "span": 1, "v": "", "name": "GROSS", "address": "12 RUE PRINCIPALE", "commune": "Eguisheim", "type": "P3P", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w15", "demo": true, "techIds": ["t_armin"], "date": "2026-12-10", "time": "08:15", "span": 1, "v": "C", "name": "BAUER", "address": "7 RUE DU RHIN", "commune": "Colmar", "type": "REG", "status": "realise", "urgent": false, "procable": false },
-    { "id": "i_w16", "demo": true, "techIds": ["t_armin"], "date": "2026-12-10", "time": "09:15", "span": 1, "v": "T", "name": "URBAN", "address": "28 ROUTE DE COLMAR", "commune": "Turckheim", "type": "REC", "status": "planifie", "urgent": true, "procable": false },
-    { "id": "i_w17", "demo": true, "techIds": ["t_armin"], "date": "2026-12-10", "time": "10:15", "span": 1, "v": "H", "name": "ZIMMER", "address": "2 RUE DES LILAS", "commune": "Horbourg", "type": "TV", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w18", "demo": true, "techIds": ["t_armin"], "date": "2026-12-10", "time": "13:30", "span": 2, "v": "C", "name": "RICHERT", "address": "15 RUE DE BALE", "commune": "Colmar", "type": "RAC", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w19", "demo": true, "techIds": ["t_antonin"], "date": "2026-12-10", "time": "08:15", "span": 1, "v": "C", "name": "DIETRICH", "address": "33 RUE DE LA SEMM", "commune": "Colmar", "type": "AUT", "status": "planifie", "urgent": true, "procable": false },
-    { "id": "i_w20", "demo": true, "techIds": ["t_antonin"], "date": "2026-12-10", "time": "10:15", "span": 1, "v": "C", "name": "HUBER", "address": "19 AVENUE D'ALSACE", "commune": "Colmar", "type": "REG", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w21", "demo": true, "techIds": ["t_quentin"], "date": "2026-12-10", "time": "14:30", "span": 1, "v": "S", "name": "SCHWARTZ", "address": "6 RUE DES SPORTS", "commune": "Sundhoffen", "type": "NET", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w22", "demo": true, "techIds": ["t_loic"], "date": "2026-12-10", "time": "13:30", "span": 1, "v": "", "name": "FRITSCH", "address": "10 RUE DU CHATEAU", "commune": "Wettolsheim", "type": "RAC", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w23", "demo": true, "techIds": ["t_armin"], "date": "2026-12-11", "time": "08:15", "span": 1, "v": "I", "name": "KLEIN", "address": "3 RUE DES CHAMPS", "commune": "Ingersheim", "type": "REG", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w24", "demo": true, "techIds": ["t_armin"], "date": "2026-12-11", "time": "10:15", "span": 1, "v": "C", "name": "STOLL", "address": "40 RUE DE LOGELBACH", "commune": "Colmar", "type": "REC", "status": "planifie", "urgent": true, "procable": false },
-    { "id": "i_w25", "demo": true, "techIds": ["t_cedric"], "date": "2026-12-11", "time": "08:15", "span": 2, "v": "T", "name": "MULLER", "address": "22 RUE DE MUNSTER", "commune": "Turckheim", "type": "RAC", "status": "planifie", "urgent": false, "procable": false },
-    { "id": "i_w26", "demo": true, "techIds": ["t_loic"], "date": "2026-12-11", "time": "09:15", "span": 1, "v": "C", "name": "ADAM", "address": "8 RUE DE NEUF-BRISACH", "commune": "Colmar", "type": "TV", "status": "planifie", "urgent": false, "procable": false }
-  ],
-  "decos": [
-    { "id": "d_s01", "demo": true, "techId": "t_jerome", "date": "2026-10-27", "v": "H", "name": "PERRIN", "address": "5 TONNELIERS", "commune": "", "type": "AVISE", "status": "realise", "order": 1 },
-    { "id": "d_s02", "demo": true, "techId": "t_jerome", "date": "2026-10-30", "v": "C", "name": "ROCHE", "address": "30 AUBEPINES", "commune": "", "type": "DECO", "status": "planifie", "order": 1 },
-    { "id": "d_s03", "demo": true, "techId": "t_jose", "date": "2026-10-27", "v": "H", "name": "MARCHAND", "address": "3 MIMOSAS", "commune": "", "type": "DECO", "status": "realise", "order": 1 },
-    { "id": "d_s04", "demo": true, "techId": "t_jose", "date": "2026-10-27", "v": "H", "name": "DUMONT", "address": "24 PAQUERETTES", "commune": "", "type": "DECO", "status": "realise", "order": 2 },
-    { "id": "d_s05", "demo": true, "techId": "t_jose", "date": "2026-10-27", "v": "H", "name": "ROUSSEAU", "address": "10 CERISIERS", "commune": "", "type": "DECO", "status": "realise", "order": 3 },
-    { "id": "d_s06", "demo": true, "techId": "t_jose", "date": "2026-10-27", "v": "H", "name": "GAUTHIER", "address": "35 SORBIERS", "commune": "", "type": "DECO", "status": "realise", "order": 4 },
-    { "id": "d_w01", "demo": true, "techId": "t_armin", "date": "2026-12-07", "v": "C", "name": "LEROY", "address": "18 RUE DES TANNEURS", "commune": "Colmar", "type": "DECO", "status": "realise", "order": 1 },
-    { "id": "d_w02", "demo": true, "techId": "t_armin", "date": "2026-12-07", "v": "I", "name": "PETIT", "address": "5 RUE DE L'EGLISE", "commune": "Ingersheim", "type": "RECO", "status": "realise", "order": 2 },
-    { "id": "d_w03", "demo": true, "techId": "t_quentin", "date": "2026-12-09", "v": "C", "name": "BLANC", "address": "44 ROUTE DE NEUF-BRISACH", "commune": "Colmar", "type": "FILTRE_M", "status": "realise", "order": 1 },
-    { "id": "d_w04", "demo": true, "techId": "t_armin", "date": "2026-12-10", "v": "C", "name": "GARNIER", "address": "26 RUE DU WEIBELAMBACH", "commune": "Colmar", "type": "DECO", "status": "planifie", "order": 1 },
-    { "id": "d_w05", "demo": true, "techId": "t_armin", "date": "2026-12-10", "v": "H", "name": "FAURE", "address": "3 RUE DES BLES", "commune": "Horbourg", "type": "IMPAYE", "status": "planifie", "order": 2 },
-    { "id": "d_w06", "demo": true, "techId": "t_antonin", "date": "2026-12-10", "v": "C", "name": "ROUX", "address": "12 RUE DE LA LAUCH", "commune": "Colmar", "type": "AVISE", "status": "planifie", "order": 1 }
-  ],
-  "blocks": [
-    { "id": "b_s01", "demo": true, "techId": "t_jose", "date": "2026-10-29", "period": "am", "reason": "Absent", "note": "" }
-  ],
-  "memos": [
-    { "id": "m_s01", "text": "Bienvenue sur le nouveau planning ! Les rendez-vous des semaines 44 (26/10/2026) et 50 (7 au 11/12/2026) sont fictifs : ils montrent la présentation de l'ancien planning, les communes, les urgences et la saisie dans Procable. Tout se supprime avec « Effacer l'exemple ».", "author": "PlanTech", "createdAt": "2026-12-08T08:00:00", "pinned": true, "color": "#fde68a" }
-  ]
+  "interventions": [],
+  "decos": [],
+  "blocks": [],
+  "memos": []
 }/*SEED_END*/;
 if (typeof module !== 'undefined') module.exports = window.PLAN_SEED;

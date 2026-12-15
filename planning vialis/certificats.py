@@ -6,9 +6,9 @@ PlanTech — certificats HTTPS fabriqués sur place, sans aucune dépendance
 Quand le service informatique ne fournit pas de certificat, le serveur en fabrique un lui-même :
 
 1. une petite **autorité de certification locale** (« PlanTech — autorité locale »), dont le certificat
-   (data/tls/PlanTech-certificat.crt) est à installer une fois sur chaque ordinateur et téléphone ;
+   (data/tls/PlanTech-certificat.crt) est à installer une fois sur chaque poste ;
 2. le **certificat du serveur**, signé par cette autorité, valable pour le nom du poste, ses adresses IP
-   et localhost (825 jours au plus, la limite acceptée par les iPhone et les navigateurs).
+   et localhost (825 jours au plus, la limite acceptée par les navigateurs).
 
 Sécurité : la clé privée de l'autorité n'est **jamais enregistrée**. Elle sert une seule fois à signer le
 certificat du serveur, puis elle est oubliée. Même si quelqu'un copie le dossier data/, il ne peut donc pas

@@ -388,11 +388,6 @@
     'memo-new': () => App.memoForm(),
     'memo-edit': el => { const m = Store.db.memos.find(x => x.id === el.dataset.id); if (m && Store.can('edit')) App.memoForm(m); },
     'memo-del': async el => { const m = Store.db.memos.find(x => x.id === el.dataset.id); if (m && await UI.confirm('Retirer ce mémo ?', { ok: 'Retirer' })) Store.commit([{ op: 'del', col: 'memos', id: m.id }], { log: { kind: 'delete', text: 'Mémo retiré' } }); },
-    'purge-demo': async () => {
-      const ops = ['interventions', 'decos', 'blocks'].flatMap(c => Store.db[c].filter(x => x.demo).map(x => ({ op: 'del', col: c, id: x.id })));
-      if (!ops.length) return;
-      if (await UI.confirm(`Effacer les ${ops.length} éléments d'exemple (semaines 44 et 50, fictifs) ?`, { danger: true, ok: 'Effacer' })) { await Store.commit(ops, { log: { kind: 'delete', text: `Données d'exemple effacées (${ops.length})` } }); UI.toast("Données d'exemple effacées", 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
-    },
     'stat-period': el => { App.statPeriod = el.dataset.p; App.writeHash(); App.render(); },
     'stats-csv': () => Views.statsCsv(),
     // clic sur une commune, un type ou une case du tableau : filtre la page ; un 2e clic sur la même sélection l'enlève

@@ -276,7 +276,6 @@
         <button class="btn primary" data-action="backup">${U.ic('download')} Télécharger une sauvegarde (.json)</button>
         <label class="btn ghost">${U.ic('upload')} Restaurer une sauvegarde<input type="file" accept=".json,application/json" data-change="restore" hidden></label>
         <button class="btn ghost" data-action="export-csv" data-range="all">${U.ic('download')} Exporter tout en CSV (Excel)</button>
-        ${db.interventions.some(i => i.demo) ? `<button class="btn ghost" data-action="purge-demo">${U.ic('trash')} Effacer les données d'exemple (semaines 44 et 50)</button>` : ''}
       </div>
       <div class="ad-head sub"><div><h3>Options générales</h3></div></div>
       <div class="f-grid g2">

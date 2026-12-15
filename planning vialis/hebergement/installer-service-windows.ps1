@@ -89,7 +89,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
 $TaskName = 'PlanTech'
-$AppFiles = @('server.py', 'certificats.py', 'index.html', 'mobile.html', 'manifest.webmanifest', 'sw.js', 'PlanTech.apk')
+$AppFiles = @('server.py', 'certificats.py', 'index.html', 'README.md')
 $AppDirs = @('js', 'css', 'assets', 'hebergement')
 $Source = Split-Path -Parent $PSScriptRoot
 $Dossier = $Dossier.TrimEnd('\')
@@ -265,7 +265,7 @@ try {
         foreach ($f in @($Certificat, $Cle)) {
             if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "fichier introuvable : $f" }
             if ((Get-Content -LiteralPath $f -Raw) -notmatch '-----BEGIN ') {
-                throw "$f n'est pas au format PEM (texte commencant par -----BEGIN). Voir FICHE-TECHNIQUE.md pour convertir un fichier .pfx."
+                throw "$f n'est pas au format PEM (texte commencant par -----BEGIN). Voir README.md pour convertir un fichier .pfx."
             }
         }
         $check = "import ssl, sys; c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(sys.argv[1], sys.argv[2], password=lambda: b'')"
@@ -349,7 +349,7 @@ try {
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Priority 4
     $principal = New-ScheduledTaskPrincipal -UserId $LocalService -LogonType ServiceAccount -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atStartup, $watch) -Settings $settings `
-        -Principal $principal -Description 'PlanTech - planning des techniciens (serveur web). Voir hebergement\FICHE-TECHNIQUE.md.' `
+        -Principal $principal -Description 'PlanTech - planning des techniciens (serveur web). Voir README.md.' `
         -Force | Out-Null
     Info "Tache planifiee installee : $TaskName (compte $LocalService, demarrage automatique)"
 

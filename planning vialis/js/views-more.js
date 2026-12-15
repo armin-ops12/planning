@@ -29,7 +29,6 @@
       const maxDay = Math.max(1, ...wdays.map(d => Store.itemsOn(d).length));
       const listItem = (i, showTech) => { const ty = Store.type(i.type); return `<div class="li-it ${i.urgent ? 'urgent' : ''} ${i.procable ? 'procable' : ''} st-${i.status}" data-action="open-item" data-id="${i.id}" style="--ty:${ty.color}"><b class="li-t">${U.tl(i.time)}</b><span class="tchip sm" style="--ty:${ty.color}">${esc(i.type)}</span><span class="li-n"><b>${esc(i.name)}</b><small>${esc(i.address)}${i.commune ? ' · ' + esc(i.commune) : ''}</small></span>${showTech ? `<span class="li-av">${i.techIds.map(t => avatar(Store.tech(t), 'xs')).join('')}</span>` : ''}${done(i) ? `<span class="li-ok">${U.ic('check')}</span>` : ''}</div>`; };
       const sortT = a => a.slice().sort((x, y) => U.tmin(x.time) - U.tmin(y.time));
-      const hasDemo = Store.db.interventions.some(i => i.demo);
       return `<div class="view v-home">
         <section class="hero" data-tilt="3">
           <div class="hero-bg"><i></i><i></i><i></i></div>
@@ -45,7 +44,6 @@
           </div>
           <div class="hero-r">${w ? `<div class="wx-big"><span>${U.wmo(w.code)}</span><b>${Math.round(w.max)}°</b><small>${Math.round(w.min)}° · ${esc(Store.db.settings.weather.city || '')}</small></div>` : `<div class="cube3d"><div class="c-f f1">RAC</div><div class="c-f f2">REG</div><div class="c-f f3">TV</div><div class="c-f f4">AUT</div><div class="c-f f5">P3P</div><div class="c-f f6">REC</div></div>`}</div>
         </section>
-        ${hasDemo ? `<div class="demo-note">${U.ic('sparkle')}<span>Rendez-vous d'exemple, tous fictifs : la <b>semaine 44</b> montre la présentation de l'ancien planning, la <b>semaine 50</b> les communes, les urgences et la saisie dans Procable.</span><button class="btn sm glass" data-action="goto-date" data-date="2026-10-26" data-view="planning">Voir la semaine 44</button><button class="btn sm glass" data-action="goto-date" data-date="2026-12-07" data-view="planning">Voir la semaine 50</button>${Store.can('admin') ? '<button class="btn sm ghost" data-action="purge-demo">Effacer l\'exemple</button>' : ''}</div>` : ''}
         <div class="tiles">
           <section class="tile t-today" data-tilt="4"><h3>${U.ic('clock')} ${me ? 'Ma journée' : "Aujourd'hui"}<button class="btn xs ghost" data-action="goto-date" data-date="${today}" data-view="jour">Vue jour ${U.ic('chev-r')}</button></h3>
             <div class="li">${(me ? sortT(mine) : sortT(todayAll)).slice(0, 9).map(i => listItem(i, !me)).join('') || `<div class="li-empty">${hol ? hol.icon + ' Jour férié' : 'Aucun rendez-vous aujourd\'hui'}</div>`}</div>

@@ -11,7 +11,7 @@
 
 [Unit]
 Description=PlanTech - planning des techniciens
-Documentation=file:///opt/plantech/hebergement/FICHE-TECHNIQUE.md
+Documentation=file:///opt/plantech/README.md
 After=network-online.target
 Wants=network-online.target
 
