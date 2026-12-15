@@ -442,7 +442,10 @@
     restore: async el => {
       const f = el.files && el.files[0]; if (!f) return;
       try {
-        const db = JSON.parse(await f.text());
+        // .json, ou .json.gz : copies quotidiennes et archives mensuelles gardées par le serveur
+        const gz = /\.gz$/i.test(f.name);
+        if (gz && typeof DecompressionStream === 'undefined') throw new Error('navigateur trop ancien pour les fichiers .gz');
+        const db = JSON.parse(gz ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text());
         if (!(await UI.confirm(`Remplacer TOUTES les données actuelles par la sauvegarde « ${esc(f.name)} » (${(db.interventions || []).length} interventions) ?`, { danger: true, ok: 'Restaurer' }))) return;
         await Store.restore_(db); UI.toast('Sauvegarde restaurée', 'success'); App.render();
       } catch (e) { UI.toast('Restauration impossible : ' + e.message, 'error'); }

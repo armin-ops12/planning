@@ -274,7 +274,7 @@
       <div class="data-kpis"><div><b>${db.interventions.length}</b><span>interventions</span></div><div><b>${db.decos.length}</b><span>déco/reco</span></div><div><b>${db.blocks.length}</b><span>absences</span></div><div><b>${db.technicians.length}</b><span>techniciens</span></div><div><b>${db.users.length}</b><span>comptes</span></div><div><b>${(size / 1024).toFixed(0)} Ko</b><span>${years.length ? years[0] + ' → ' + years[years.length - 1] : '—'}</span></div></div>
       <div class="data-actions">
         <button class="btn primary" data-action="backup">${U.ic('download')} Télécharger une sauvegarde (.json)</button>
-        <label class="btn ghost">${U.ic('upload')} Restaurer une sauvegarde<input type="file" accept=".json,application/json" data-change="restore" hidden></label>
+        <label class="btn ghost">${U.ic('upload')} Restaurer une sauvegarde<input type="file" accept=".json,.gz,application/json,application/gzip" data-change="restore" hidden></label>
         <button class="btn ghost" data-action="export-csv" data-range="all">${U.ic('download')} Exporter tout en CSV (Excel)</button>
       </div>
       <div class="ad-head sub"><div><h3>Options générales</h3></div></div>

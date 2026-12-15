@@ -50,15 +50,22 @@
 
   /* ---------------------------------------------------------------- détection du mode */
   Store.detect = async () => {
+    // Page ouverte depuis le serveur : on attend toujours le serveur, sans jamais passer en mode local. Sinon, pendant
+    // un redémarrage du serveur, des rendez-vous saisis resteraient dans ce seul navigateur sans être partagés.
     if (/^https?:$/.test(location.protocol)) {
-      try {
-        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
-        const r = await fetch('api/ping', { cache: 'no-store', signal: ctl.signal });
-        clearTimeout(tm);
-        if (r.ok) { const j = await r.json(); if (j && j.mode === 'server') { Store.mode = 'server'; Store.serverInfo = j; return 'server'; } }
-      } catch (e) { /* pas de serveur : mode local */ }
+      for (let n = 0; ; n++) {
+        try {
+          const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 10000);
+          const r = await fetch('api/ping', { cache: 'no-store', signal: ctl.signal });
+          clearTimeout(tm);
+          if (r.ok) { const j = await r.json(); if (j && j.mode === 'server') { Store.mode = 'server'; Store.serverInfo = j; return 'server'; } }
+        } catch (e) { /* serveur injoignable pour l'instant */ }
+        const msg = document.querySelector('#boot p');
+        if (msg) msg.textContent = 'Le serveur du planning ne répond pas encore. Nouvel essai automatique…';
+        await new Promise(r => setTimeout(r, Math.min(15000, 2000 * (n + 1))));
+      }
     }
-    Store.mode = 'local';
+    Store.mode = 'local'; // fichier index.html ouvert directement (essai sur un seul poste)
     return 'local';
   };
 
@@ -289,6 +296,10 @@
     try {
       const res = await Store.api('POST', 'ops', { clientId: Store.clientId, ops, log });
       if (res.log) Store.pushLog(res.log, true);
+      if (res.saveError && Date.now() - (Store.saveWarnAt || 0) > 60000) { // disque du serveur plein ou inaccessible
+        Store.saveWarnAt = Date.now();
+        G.UI && G.UI.toast("Attention : le serveur n'arrive plus à enregistrer sur son disque. Prévenez le service informatique.", 'error');
+      }
       Store.db.rev = res.rev;
       Store.saving = false;
       return true;

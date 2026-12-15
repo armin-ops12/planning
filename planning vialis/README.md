@@ -4,7 +4,7 @@ Application web de planning d'équipe : un petit serveur Python, et les navigate
 
 - **Python 3.9 ou plus récent, bibliothèque standard uniquement** : aucun paquet à installer, aucune base de données, aucun serveur web.
 - **Un seul port TCP entrant** (8080 par défaut), en HTTPS. **Aucune connexion sortante** depuis le serveur.
-- Une petite machine virtuelle suffit : 1 vCPU, 512 Mo de mémoire, 1 Go de disque.
+- Une petite machine virtuelle suffit : 1 vCPU, 1 Go de mémoire, 2 Go de disque. Mesuré sur une base d'essai de 13 ans (116 000 rendez-vous) : 340 Mo de mémoire, une base de 47 Mo, 2,6 Mo par copie compressée.
 
 ```
 server.py         serveur (Python)
@@ -97,13 +97,17 @@ TLS 1.2 et 1.3 uniquement. Les adresses en `http://` sont redirigées vers `http
 | Fichier (dossier des données) | Rôle |
 |---|---|
 | `db.json` | toute la base : rendez-vous, techniciens, comptes (mots de passe hachés), réglages, historique |
-| `backups/` | une copie par jour, 60 jours conservés |
+| `backups/db-AAAA-MM-JJ.json.gz` | une copie compressée par jour, mise à jour au plus toutes les heures, 60 jours conservés |
+| `backups/archives/db-AAAA-MM.json.gz` | une archive par mois, **conservée sans limite de durée** |
+| `backups/avant-restauration/` | la base telle qu'elle était avant chaque restauration (20 dernières) |
 | `secret.key` | clé de signature des sessions |
 | `tls/` | certificat fabriqué sur place |
 
+- **Aucun rendez-vous n'est jamais supprimé automatiquement** : tout l'historique reste consultable, quelle que soit l'année (recherche « MULLER 2014 », « 17/03/2014 » ou « sem 12 2014 »).
 - `db.json` est écrit de façon atomique (fichier temporaire, fsync, remplacement) : il est toujours complet et peut être copié à chaud.
+- **Base abîmée ou supprimée** : au démarrage, le serveur la met de côté (`db-illisible-….json`) et reprend la sauvegarde lisible la plus récente. S'il n'en trouve aucune, il refuse de démarrer plutôt que de repartir d'une base vide.
 - **Inclure tout le dossier des données dans la sauvegarde du serveur.**
-- Restauration : arrêter le service, remettre `db.json`, redémarrer. Un administrateur peut aussi restaurer depuis **Administration → Données & options**.
+- Restauration : **Administration → Données & options → Restaurer une sauvegarde** accepte les fichiers `.json` et `.json.gz`. Sans l'application : arrêter le service, décompresser la copie voulue (`python -m gzip -d fichier.json.gz`), la renommer en `db.json`, redémarrer. Une restauration remet aussi les comptes tels qu'ils étaient dans la sauvegarde.
 
 ---
 
@@ -116,7 +120,7 @@ TLS 1.2 et 1.3 uniquement. Les adresses en `http://` sont redirigées vers `http
 | Démarrage | `systemctl start plantech` | `Enable-ScheduledTask PlanTech` puis `Start-ScheduledTask PlanTech` |
 | Désinstallation | `--desinstaller` | `-Desinstaller` (les données sont gardées) |
 
-Supervision : `GET https://<serveur>:8080/api/ping` répond `200`, sans authentification ni donnée du planning.
+Supervision : `GET https://<serveur>:8080/api/sante` répond `200`, ou `503` si la base ne peut plus être enregistrée (disque plein…). Sans authentification ni donnée du planning. Les utilisateurs sont aussi prévenus à l'écran.
 
 ---
 

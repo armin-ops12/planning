@@ -319,7 +319,7 @@
       body: `<div class="srch"><input class="inp big" placeholder="Nom, adresse, commune, téléphone, n° de dossier, « sem 12 », « 25/12 »…" autofocus><div class="srch-r"></div><div class="srch-h"><kbd>↑</kbd><kbd>↓</kbd> naviguer · <kbd>⏎</kbd> ouvrir la fiche · <kbd>Échap</kbd> fermer</div></div>`,
       onMount(el, m) {
         const inp = el.querySelector('input'), box = el.querySelector('.srch-r');
-        let res = [], sel = 0;
+        let res = [], sel = 0, total = 0;
         const today = U.today();
         const run = () => {
           const q = U.norm(inp.value); res = [];
@@ -329,10 +329,12 @@
             const dt = q.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/);
             if (dt) { let y = dt[3] ? +dt[3] : +G.App.cur.slice(0, 4); if (y < 100) y += 2000; const d = `${y}-${U.pad(+dt[2])}-${U.pad(+dt[1])}`; if (!isNaN(U.parse(d))) res.push({ cmd: true, label: `Aller au ${U.fmtLong(d)}`, go: () => G.App.go('jour', d) }); }
             const toks = q.split(/\s+/).filter(Boolean);
-            const hay = (o, extra) => U.norm([o.name, o.address, o.commune, o.phone, o.ref, o.notes, o.type, extra].join(' '));
+            // la date fait partie du texte cherché : « MULLER 2014 » ou « MULLER 03/2014 » retrouve un ancien rendez-vous
+            const hay = (o, extra) => U.norm([o.name, o.address, o.commune, o.phone, o.ref, o.notes, o.type, extra, o.date, U.dmy(o.date)].join(' '));
             Store.db.interventions.forEach(i => { const h = hay(i, Store.type(i.type).label + ' ' + i.techIds.map(Store.techName).join(' ')); if (toks.every(t => h.includes(t))) res.push({ it: i }); });
             Store.db.decos.forEach(d => { const h = hay(d, Store.decoType(d.type).label + ' ' + Store.techName(d.techId)); if (toks.every(t => h.includes(t))) res.push({ deco: d }); });
             res.sort((x, y) => { if (x.cmd || y.cmd) return x.cmd ? -1 : 1; const a = (x.it || x.deco).date, b = (y.it || y.deco).date; const fa = a >= today, fb = b >= today; if (fa !== fb) return fa ? -1 : 1; return fa ? a.localeCompare(b) : b.localeCompare(a); });
+            total = res.filter(r => !r.cmd).length;
             res = res.slice(0, 60);
           }
           sel = 0; draw();
@@ -342,7 +344,8 @@
             if (r.cmd) return `<div class="sr ${i === sel ? 'on' : ''}" data-i="${i}"><span class="sr-ic">${U.ic('chev-r')}</span><b>${esc(r.label)}</b></div>`;
             const o = r.it || r.deco; const ty = r.it ? Store.type(o.type) : Store.decoType(o.type);
             return `<div class="sr ${i === sel ? 'on' : ''} ${o.date < today ? 'past' : ''}" data-i="${i}"><span class="tchip sm" style="--ty:${ty.color}">${esc(r.it ? o.type : (ty.short || ty.code))}</span><span class="sr-m"><b>${esc(o.name || '—')}</b><small>${esc(o.address)}${o.commune ? ' · ' + esc(o.commune) : ''}</small></span><span class="sr-d">${U.dayShort(o.date)} ${U.dmy(o.date)}${r.it ? ' · ' + U.tl(o.time) : ''}<small>${esc(r.it ? o.techIds.map(Store.techName).join(' + ') : Store.techName(o.techId))}</small></span></div>`;
-          }).join('') || (inp.value ? '<p class="muted pad">Aucun résultat</p>' : '<p class="muted pad">Tapez pour rechercher dans tout le planning (toutes les années).</p>');
+          }).join('') + (total > 60 ? `<p class="muted pad">${total} résultats : les 60 plus proches d'aujourd'hui sont affichés. Ajoutez une année ou un mois pour remonter plus loin (ex. « MULLER 2014 », « MULLER 03/2014 »).</p>` : '')
+            || (inp.value ? '<p class="muted pad">Aucun résultat</p>' : '<p class="muted pad">Tapez pour rechercher dans tout le planning (toutes les années).</p>');
           const on = box.querySelector('.sr.on'); if (on) on.scrollIntoView({ block: 'nearest' });
         };
         // un résultat trouvé s'ouvre directement dans sa fiche (comme pour le modifier), le planning se place sur son jour derrière

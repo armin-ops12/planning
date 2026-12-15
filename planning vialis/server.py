@@ -55,6 +55,7 @@ MIN_PW = 8  # longueur minimale d'un mot de passe choisi
 MAX_PW = 256
 INITIAL_PW_PATH = os.path.join(DATA_DIR, "mots-de-passe-initiaux.txt")
 MAX_BODY = 40 * 1024 * 1024
+RESTORE_MAX = 256 * 1024 * 1024  # restauration d'une sauvegarde : des dizaines d'années de rendez-vous
 SMALL_BODY = 64 * 1024     # connexion, mot de passe, comptes : rien ne justifie davantage
 FAIL_WINDOW = 600          # échecs de connexion comptés sur 10 minutes…
 FAIL_PER_ACCOUNT = 10      # … par poste et par compte visé
@@ -62,7 +63,9 @@ FAIL_PER_IP = 30           # … par poste, tous comptes confondus (essais d'ide
 MAX_CONN_PER_IP = 100      # connexions simultanées d'un même poste
 LOG_CAP = 10000
 LOG_SEND = 600
-BACKUP_KEEP = 60
+BACKUP_KEEP = 60           # copies quotidiennes gardées (deux mois) ; les archives mensuelles, elles, sont toutes gardées
+PRE_RESTORE_KEEP = 20      # copies de la base prises juste avant une restauration
+DAILY_REFRESH = 3600       # la copie du jour est remise à jour au plus une fois par heure
 STATIC_EXT = {".html", ".css", ".js", ".svg", ".png", ".ico", ".jpg", ".webp", ".woff2", ".json", ".txt"}
 # Seuls ces fichiers et dossiers sont servis : jamais data/, le code du serveur, .git…
 PUBLIC_FILES = {"index.html"}
@@ -85,6 +88,7 @@ FAILED = {}  # « ip », « ip|compte » ou « mdp|id du compte » -> [instants 
 FAIL_LOCK = threading.Lock()
 CLOSE = "__fermer__"  # message interne : réveille un flux temps réel pour qu'il revérifie sa session
 TLS = {}     # HTTPS : chemins du certificat, empreinte, mode (auto / fourni)
+SAVE_ERROR = None  # dernière erreur d'écriture de la base (disque plein…), None si tout va bien
 HSTS = False
 
 # En-têtes de sécurité envoyés avec chaque réponse.
@@ -349,41 +353,137 @@ def private_file(path):
 
 def save_now():
     with LOCK:
-        data = json.dumps(STATE, ensure_ascii=False, separators=(",", ":"))
+        data = json.dumps(STATE, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     tmp = DB_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "wb") as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
     private_file(tmp)
     os.replace(tmp, DB_PATH)
-    daily_backup()
+    daily_backup(data=data)
 
 
-def daily_backup(force=False):
+def write_gz(path, data):
+    """Copie compressée, écrite comme la base : fichier temporaire, écriture forcée sur le disque, puis remplacement."""
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as raw:
+        with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0) as z:
+            z.write(data)
+        raw.flush()
+        os.fsync(raw.fileno())
+    private_file(tmp)
+    os.replace(tmp, path)
+
+
+DAILY_RE = re.compile(r"^db-(\d{4}-\d{2}-\d{2})\.json(\.gz)?$")
+
+
+def archive_dir():
+    return os.path.join(BACKUP_DIR, "archives")
+
+
+def daily_backup(force=False, data=None):
+    """Une copie compressée par jour (les 60 derniers jours), remise à jour au plus une fois par heure : en cas
+    d'incident, on ne perd au pire qu'une heure. Et une archive par mois, gardée sans limite de durée."""
     try:
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        name = os.path.join(BACKUP_DIR, f"db-{dt.date.today().isoformat()}.json")
-        if (force or not os.path.exists(name)) and os.path.exists(DB_PATH):
-            shutil.copy2(DB_PATH, name)
-        files = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("db-") and f.endswith(".json"))
-        for old in files[:-BACKUP_KEEP]:
-            os.remove(os.path.join(BACKUP_DIR, old))
+        os.makedirs(archive_dir(), exist_ok=True)
+        today = dt.date.today()
+        daily = os.path.join(BACKUP_DIR, f"db-{today.isoformat()}.json.gz")
+        monthly = os.path.join(archive_dir(), f"db-{today.strftime('%Y-%m')}.json.gz")
+        stale = os.path.exists(daily) and time.time() - os.path.getmtime(daily) > DAILY_REFRESH
+        need = [p for p in (daily, monthly) if ((force or stale) and p == daily) or not os.path.exists(p)]
+        if need and os.path.exists(DB_PATH):
+            if data is None:
+                with open(DB_PATH, "rb") as f:
+                    data = f.read()
+            for p in need:
+                write_gz(p, data)
+        # Rotation des copies quotidiennes (anciennes copies .json non compressées comprises)
+        days = {}
+        for f in os.listdir(BACKUP_DIR):
+            m = DAILY_RE.match(f)
+            if m:
+                days.setdefault(m.group(1), []).append(f)
+        for day in sorted(days)[:-BACKUP_KEEP]:
+            for f in days[day]:
+                os.remove(os.path.join(BACKUP_DIR, f))
     except Exception as e:  # une sauvegarde ratée ne doit jamais bloquer le serveur
         print("  ! sauvegarde quotidienne impossible :", e)
 
 
+def pre_restore_copy():
+    """Copie de la base telle qu'elle était juste avant une restauration (on peut donc toujours revenir en arrière)."""
+    d = os.path.join(BACKUP_DIR, "avant-restauration")
+    os.makedirs(d, exist_ok=True)
+    with LOCK:
+        data = json.dumps(STATE, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    write_gz(os.path.join(d, "db-" + dt.datetime.now().strftime("%Y-%m-%d-%H%M%S") + ".json.gz"), data)
+    old = sorted(f for f in os.listdir(d) if f.startswith("db-") and f.endswith(".json.gz"))
+    for f in old[:-PRE_RESTORE_KEEP]:
+        os.remove(os.path.join(d, f))
+
+
 def saver_loop():
+    global SAVE_ERROR
+    last_msg, last_time = None, 0
     while True:
         DIRTY.wait()
         time.sleep(0.4)
         DIRTY.clear()
         try:
             save_now()
+            if SAVE_ERROR:
+                print("  Enregistrement de la base rétabli.")
+            SAVE_ERROR = None
         except Exception as e:
-            print("  ! ERREUR d'écriture de la base :", e)
+            SAVE_ERROR = str(e) or e.__class__.__name__
+            if SAVE_ERROR != last_msg or time.time() - last_time > 600:  # pas un message toutes les 2 secondes
+                print("  ! ERREUR d'écriture de la base (les modifications restent en mémoire, nouvel essai en continu) :", e)
+                last_msg, last_time = SAVE_ERROR, time.time()
             DIRTY.set()
             time.sleep(2)
+
+
+def read_db(path):
+    """Lit une base ou une sauvegarde (.json ou .json.gz) et vérifie qu'elle a la forme attendue."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        db = json.load(f)
+    if not isinstance(db, dict) or not isinstance(db.get("interventions"), list) or not isinstance(db.get("users"), list):
+        raise ValueError("contenu inattendu")
+    return db
+
+
+def backup_files():
+    """Sauvegardes disponibles, de la plus récente à la plus ancienne : copies quotidiennes, puis archives mensuelles."""
+    out = []
+    try:
+        out += [os.path.join(BACKUP_DIR, f) for f in sorted(os.listdir(BACKUP_DIR), reverse=True) if DAILY_RE.match(f)]
+    except OSError:
+        pass
+    try:
+        out += [os.path.join(archive_dir(), f) for f in sorted(os.listdir(archive_dir()), reverse=True)
+                if re.match(r"^db-\d{4}-\d{2}\.json\.gz$", f)]
+    except OSError:
+        pass
+    return out
+
+
+def recover_from_backup(reason):
+    """Reprend la sauvegarde lisible la plus récente. Le serveur ne démarre jamais sur une base vide à la place."""
+    print("\n  !!! " + reason)
+    for path in backup_files():
+        try:
+            db = read_db(path)
+        except Exception as e:
+            print(f"  ! sauvegarde illisible, ignorée : {path} ({e})")
+            continue
+        print(f"  !!! Base reprise depuis la sauvegarde {path}")
+        print("  !!! Les modifications faites après cette sauvegarde sont à ressaisir. Prévenez l'administrateur du planning.\n")
+        return migrate(db)
+    raise SystemExit("  Aucune sauvegarde lisible dans " + BACKUP_DIR + " : le serveur ne démarre pas, pour ne rien écraser.\n"
+                     "  Remettez un fichier db.json valide dans " + DATA_DIR + " (par exemple depuis la sauvegarde du serveur).")
 
 
 def load_state():
@@ -399,8 +499,21 @@ def load_state():
             f.write(SECRET)
     private_file(SECRET_PATH)
     if os.path.exists(DB_PATH):
-        with open(DB_PATH, encoding="utf-8") as f:
-            STATE = migrate(json.load(f))
+        try:
+            STATE = migrate(read_db(DB_PATH))
+        except Exception as e:
+            # Base abîmée (copie interrompue, modification à la main…) : elle est mise de côté, jamais écrasée,
+            # et la dernière sauvegarde lisible est reprise.
+            aside = os.path.join(DATA_DIR, "db-illisible-" + dt.datetime.now().strftime("%Y-%m-%d-%H%M%S") + ".json")
+            os.replace(DB_PATH, aside)
+            private_file(aside)
+            STATE = recover_from_backup(f"La base {DB_PATH} est illisible ({e}). Elle est conservée sous {aside}.")
+            save_now()
+        print(f"  Base chargée : {len(STATE['interventions'])} interventions, {len(STATE['users'])} comptes")
+    elif backup_files():
+        # Base absente alors que des sauvegardes existent (fichier supprimé par erreur) : on reprend la plus récente
+        STATE = recover_from_backup(f"La base {DB_PATH} est absente alors que des sauvegardes existent.")
+        save_now()
         print(f"  Base chargée : {len(STATE['interventions'])} interventions, {len(STATE['users'])} comptes")
     else:
         STATE = make_initial_state()
@@ -956,6 +1069,11 @@ class Handler(BaseHTTPRequestHandler):
                 name = STATE.get("settings", {}).get("appName", "PlanTech")
             return self.json({"ok": True, "mode": "server", "version": VERSION, "name": name, "time": now_iso()})
 
+        if head == "sante" and method == "GET":  # supervision : 503 si la base ne peut plus être enregistrée (disque plein…)
+            if SAVE_ERROR:
+                return self.json({"ok": False, "erreur": "enregistrement de la base impossible : " + SAVE_ERROR}, 503)
+            return self.json({"ok": True})
+
         if head == "profiles" and method == "GET":
             with LOCK:
                 if not STATE.get("settings", {}).get("showProfiles", True):
@@ -1028,7 +1146,10 @@ class Handler(BaseHTTPRequestHandler):
                 rev = STATE["rev"]
             DIRTY.set()
             broadcast_ops({"type": "ops", "rev": rev, "clientId": b.get("clientId"), "ops": b.get("ops"), "log": entry})
-            return self.json({"ok": True, "rev": rev, "log": entry})
+            res = {"ok": True, "rev": rev, "log": entry}
+            if SAVE_ERROR:
+                res["saveError"] = SAVE_ERROR
+            return self.json(res)
 
         if head == "password" and method == "POST":
             b = self.body(SMALL_BODY)
@@ -1151,12 +1272,12 @@ class Handler(BaseHTTPRequestHandler):
         if head == "restore" and method == "POST":
             if role != "admin":
                 raise PermissionError("Réservé aux administrateurs")
-            b = self.body()
+            b = self.body(RESTORE_MAX)
             db = b.get("db")
             if not isinstance(db, dict) or not isinstance(db.get("interventions"), list) or not isinstance(db.get("technicians"), list):
                 raise ValueError("Fichier de sauvegarde invalide")
             check_backup(db)
-            daily_backup(force=True)
+            pre_restore_copy()
             with LOCK:
                 keep_users = STATE["users"]
                 new_state = migrate(db)
