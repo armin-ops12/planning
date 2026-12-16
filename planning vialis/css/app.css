@@ -332,7 +332,7 @@ code { font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(-
 .c-n, .c-a { display: flex; align-items: center; gap: .25em; }
 .it.v-plan > .c-n { padding-right: .55em; }
 .n-t, .a-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.it.multi.v-plan .n-t, .it.multi.v-plan .a-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: anywhere; }
+.it.multi.v-plan .n-t, .it.multi.v-plan .a-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: break-word; }
 .c-t { text-align: center; padding: 0 .15em !important; }
 .c-t b { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; padding: 0 .3em; border-radius: 4px; font-size: .88em; letter-spacing: .02em; color: #fff; background: color-mix(in srgb, var(--ty) 80%, #000); line-height: 1.45; text-shadow: 0 1px 1px rgba(0, 0, 0, .25); }
 .cm { flex: none; margin-left: auto; font-style: normal; font-size: .8em; font-weight: 800; padding: 0 .28em; border-radius: 4px; line-height: 1.35; background: color-mix(in srgb, var(--si) 10%, transparent); border: 1px solid color-mix(in srgb, var(--si) 26%, transparent); letter-spacing: .04em; }
@@ -352,6 +352,12 @@ code { font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(-
 .it.v-plan .duo-b { position: static; flex: none; display: inline-flex; }
 .it.v-plan .duo-b i { height: calc(1.3em + 2px); min-width: 1.75em; padding: 0 .2em; font-size: .7em; border-width: 1px; border-radius: .35em; margin-left: -.35em; }
 .it.v-plan .duo-b i:first-child { margin-left: 0; }
+.duo-b i.more { --c: #64748b; }  /* « +5 » : les autres techniciens, listés dans l'infobulle */
+.it.v-plan .duo-b i.more { margin-left: .15em; }  /* posé à côté, sans masquer les initiales voisines */
+/* rendez-vous sur plusieurs créneaux avec d'autres techniciens : les pastilles passent au-dessus du nom,
+   qui garde toute la largeur de sa colonne et ne se coupe plus au milieu des mots */
+.it.multi.duo.v-plan > .c-n { flex-direction: column; align-items: flex-start; justify-content: center; gap: .12em; }
+.it.multi.duo.v-plan > .c-n > .n-t { max-width: 100%; -webkit-line-clamp: 2; }
 /* initiales (pastilles des techniciens) : on centre la hauteur réelle des majuscules, et non la ligne de texte,
    que chaque police (Segoe UI, Inter…) place un peu plus haut ou plus bas — d'où des lettres décalées dans leur case */
 @supports (text-box: trim-both cap alphabetic) {

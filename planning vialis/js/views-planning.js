@@ -36,7 +36,13 @@
     const cls = ['it', 'st-' + it.status, it.urgent ? 'urgent' : '', fill.urgFill ? 'urg-fill' : '', it.procable ? 'procable' : '', duo ? 'duo' : '', span > 1 ? 'multi' : 's1', G.App.isFlash(it.id) ? 'flash' : ''].join(' ');
     const style = `${Cal.posVars(o.slots, ev.s, span)};--l:${ev.lane};--ln:${ev.lanes};--sc:${fill.bg || 'var(--cell)'};--si:${fill.ink || 'var(--text)'};--ty:${ty.color}`;
     const attrs = `data-id="${it.id}" data-kind="it" data-ty="${esc(it.type)}" data-hc="${it.id}" data-action="open-item" ${canEdit ? `data-drag="it" data-src-tech="${o.techId || ''}"` : ''}`;
-    const duoB = duo ? `<span class="duo-b" data-tip="Duo avec ${esc(partners.map(p => p.name).join(', '))}">${partners.map(p => `<i style="--c:${p.color}">${esc(U.initials(p.name))}</i>`).join('')}</span>` : '';
+    // Plusieurs techniciens : au plus 2 pastilles (« LO GA », ou « LO +5 ») pour laisser la place au nom ; la liste complète
+    // est dans l'infobulle et dans la fiche au survol.
+    const names = partners.map(p => p.name);
+    const withAll = !names.length ? '' : names.length === 1 ? 'Duo avec ' + names[0] : 'Avec ' + names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1];
+    const withShort = names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+    const shown = partners.length > 2 ? partners.slice(0, 1) : partners, more = partners.length - shown.length;
+    const duoB = duo ? `<span class="duo-b" data-tip="${esc(withAll)}">${shown.map(p => `<i style="--c:${p.color}">${esc(U.initials(p.name))}</i>`).join('')}${more ? `<i class="more">+${more}</i>` : ''}</span>` : '';
     const rs = canEdit ? '<span class="rs" data-resize></span>' : '';
     const end = Cal.endTime(o.slots, ev.s, span);
     let inner;
@@ -46,14 +52,14 @@
       inner = `<div class="d-top">${typeChip(it.type)}<span class="d-v">${esc(city.v)}</span><span class="d-time">${U.tl(it.time)}–${U.tl(end)}</span></div>
         <div class="d-name">${esc(it.name)}</div>
         <div class="d-addr">${U.ic('pin')}<span>${esc(it.address)}</span>${ab ? `<em class="cm">${ab}</em>` : ''}</div>
-        ${duo ? `<div class="d-duo">${U.ic('users')} avec ${esc(partners.map(p => p.name).join(', '))}</div>` : ''}
+        ${duo ? `<div class="d-duo" data-tip="${esc(withAll)}">${U.ic('users')} avec ${esc(withShort)}</div>` : ''}
         ${it.notes && span > 1 ? `<div class="d-notes">${esc(it.notes)}</div>` : ''}`;
     } else {
       // rendez-vous d'un seul créneau : le type passe à droite de l'heure pour laisser la place à l'adresse
-      inner = `<div class="e-top"><span class="e-time">${U.tl(it.time)} – ${U.tl(end)}</span><span class="e-tch">${duo ? `<span class="e-duo-i" data-tip="Duo avec ${esc(partners.map(p => p.name).join(', '))}">${U.ic('users')}</span>` : ''}${typeChip(it.type, true)}</span></div>
+      inner = `<div class="e-top"><span class="e-time">${U.tl(it.time)} – ${U.tl(end)}</span><span class="e-tch">${duo ? `<span class="e-duo-i" data-tip="${esc(withAll)}">${U.ic('users')}</span>` : ''}${typeChip(it.type, true)}</span></div>
         <div class="e-name">${esc(it.name || it.address)}</div>
         <div class="e-addr">${esc(it.address)}${it.commune ? ' · ' + esc(it.commune) : ''}</div>
-        <div class="e-foot">${typeChip(it.type, true)}<span class="e-lbl">${esc(ty.label)}</span>${duo ? `<span class="e-duo">${U.ic('users')}${partners.map(p => esc(p.name)).join(', ')}</span>` : ''}</div>`;
+        <div class="e-foot">${typeChip(it.type, true)}<span class="e-lbl">${esc(ty.label)}</span>${duo ? `<span class="e-duo" data-tip="${esc(withAll)}">${U.ic('users')}${esc(withShort)}</span>` : ''}</div>`;
     }
     return `<div class="${cls} v-${o.variant}" ${attrs} style="${style}">${inner}${rs}</div>`;
   }
