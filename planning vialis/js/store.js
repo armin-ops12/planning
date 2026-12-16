@@ -522,11 +522,35 @@
   };
   Store.techName = id => { const t = Store.tech(id); return t ? t.name : '?'; };
   /* ---------------------------------------------------------------- créneaux spéciaux (pour certains techniciens seulement) */
-  /** règles qui s'appliquent ce jour-là à au moins un de ces techniciens : {time, techIds, from, until, label} */
+  /* Un créneau spécial couvre soit une demi-journée ou la journée (period « am », « pm », « day » : les créneaux normaux
+     de la grille, ex. le vendredi après-midi d'un seul technicien), soit des heures précises (time + span créneaux). */
+  Store.XSLOT_PERIODS = { am: 'Matin', pm: 'Après-midi', day: 'Journée' };
+  /** heures couvertes par un créneau spécial */
+  Store.xslotTimes = x => {
+    if (!x) return [];
+    if (Store.XSLOT_PERIODS[x.period]) return G.Cal.allSlots().filter(t => x.period === 'day' || (x.period === 'am') === G.Cal.isAM(t));
+    if (!/^\d{1,2}:\d{2}$/.test(x.time || '')) return [];
+    const n = Math.max(1, Math.min(12, parseInt(x.span, 10) || 1)), L = G.Cal.slotLen(), t0 = U.tmin(x.time), out = [];
+    for (let i = 0; i < n && t0 + i * L < 24 * 60; i++) out.push(U.minT(t0 + i * L));
+    return out;
+  };
+  /** « Après-midi », « 07h15 » ou « 17h30 → 19h30 » */
+  Store.xslotLabel = x => {
+    if (Store.XSLOT_PERIODS[x.period]) return Store.XSLOT_PERIODS[x.period];
+    const t = Store.xslotTimes(x);
+    return t.length > 1 ? `${U.tl(t[0])} → ${U.tl(U.minT(U.tmin(t[t.length - 1]) + G.Cal.slotLen()))}` : U.tl(x.time);
+  };
+  /** règles qui s'appliquent ce jour-là à au moins un de ces techniciens : {period | time + span, techIds, from, until, label} */
   Store.extraSlotsOn = (date, techIds) => {
     const ids = [].concat(techIds || []).filter(Boolean);
     if (!G.Cal.isWorkDay(date)) return [];
-    return (Store.db.extraSlots || []).filter(x => x.time && date >= (x.from || '') && (!x.until || date <= x.until) && (x.techIds || []).some(t => ids.includes(t)));
+    return (Store.db.extraSlots || []).filter(x => (x.time || x.period) && date >= (x.from || '') && (!x.until || date <= x.until) && (x.techIds || []).some(t => ids.includes(t)));
+  };
+  /** heures en plus ce jour-là pour ces techniciens (Map heure → créneau spécial), hors créneaux déjà normaux ce jour-là */
+  Store.extraTimesOn = (date, techIds) => {
+    const normal = new Set(G.Cal.slotsFor(date)), m = new Map();
+    Store.extraSlotsOn(date, techIds).forEach(x => Store.xslotTimes(x).forEach(t => { if (!normal.has(t) && !m.has(t)) m.set(t, x); }));
+    return m;
   };
   /** créneaux d'un jour pour un ou plusieurs techniciens : grille normale + créneaux spéciaux + horaires déjà utilisés */
   Store.daySlots = (date, techIds, extra) => {
@@ -536,7 +560,7 @@
       Store.itemsOn(date, tid).forEach(i => times.push(i.time));
       Store.blocksOn(date, tid).forEach(b => { if (b.period === 'slots') times.push(b.time); });
     });
-    Store.extraSlotsOn(date, ids).forEach(x => times.push(x.time));
+    Store.extraTimesOn(date, ids).forEach((x, t) => times.push(t));
     return G.Cal.slotsFor(date, times);
   };
   Store.itemSlots = it => Store.daySlots(it.date, it.techIds, [it.time]);

@@ -128,7 +128,7 @@
         const daySl = () => Store.daySlots(sel('date').value, it.techIds, [it.time]);
         const fillTimes = () => {
           const slots = daySl();
-          const spec = new Set(Store.extraSlotsOn(sel('date').value, it.techIds).map(x => x.time));
+          const spec = new Set(Store.extraTimesOn(sel('date').value, it.techIds).keys());
           if (!slots.includes(it.time)) it.time = slots[0];
           sel('time').innerHTML = slots.map(t => `<option value="${t}" ${t === it.time ? 'selected' : ''}>${U.tl(t)}${Cal.isAM(t) ? ' (matin)' : ' (après-midi)'}${spec.has(t) ? ' · créneau spécial' : ''}</option>`).join('');
           fillSpan();
@@ -320,24 +320,35 @@
     });
   };
 
-  /* ---------------------------------------------------------------- créneau spécial (une ligne en plus pour certains techniciens) */
+  /* ---------------------------------------------------------------- créneau spécial (des lignes en plus pour certains techniciens) */
   Forms.xslot = (opts) => {
     opts = opts || {};
     const editing = opts.id ? (Store.db.extraSlots || []).find(x => x.id === opts.id) : null;
     const ro = !Store.can('edit');
     const day = opts.date || (G.App ? G.App.cur : U.today());
-    const x = editing ? U.clone(editing) : { id: U.uid('x'), time: opts.time || '07:15', techIds: opts.techId ? [opts.techId] : [], from: day, until: day, label: '' };
+    const L = Cal.slotLen();
+    const x = editing ? U.clone(editing) : { id: U.uid('x'), time: opts.time || '07:15', span: 1, techIds: opts.techId ? [opts.techId] : [], from: day, until: day, label: '' };
+    // ce qu'on ouvre : matin, après-midi, journée, ou des heures précises. Un nouveau créneau posé un jour travaillé
+    // le matin seulement (le vendredi, par défaut) propose d'emblée l'après-midi, et inversement.
+    let kind = editing ? (Store.XSLOT_PERIODS[x.period] ? x.period : 'time') : ({ am: 'pm', pm: 'am' }[Cal.dayMode(day)] || 'time');
+    if (!x.time) x.time = '07:15';
+    const t1 = Store.xslotTimes(Object.assign({}, x, { period: undefined }));
+    const end0 = U.minT(Math.min(24 * 60 - 1, U.tmin(t1[t1.length - 1] || x.time) + L));
     let many = x.until !== x.from;
     const dis = ro ? 'disabled' : '';
     const techs = Store.activeTechs().concat(Store.techs().filter(t => t.active === false && x.techIds.includes(t.id)));
+    const kinds = [['am', 'Matin'], ['pm', 'Après-midi'], ['day', 'Journée'], ['time', 'Heures']];
     const body = `<form class="form" autocomplete="off">
-      <p class="hint">${U.ic('clock')} Le créneau s'ajoute comme une ligne en plus, <b>uniquement</b> sur le planning des techniciens choisis.</p>
+      <p class="hint">${U.ic('clock')}<span>Ces créneaux s'ajoutent <b>uniquement</b> sur le planning des techniciens choisis (ex. le vendredi après-midi d'un seul technicien).</span></p>
       <div class="f-row"><label class="f-lbl">${U.ic('users')} Pour qui ?</label>
         <div class="tech-pick">${techs.map(t => `<button type="button" class="tp ${x.techIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" style="--c:${t.color}" ${dis}><span class="av sm" style="--c:${t.color}">${esc(U.initials(t.name))}</span>${esc(t.name)}</button>`).join('')}</div></div>
-      <div class="f-grid g2">
-        <label class="fld"><span>Heure du créneau</span><input type="time" name="time" value="${esc(x.time)}" step="300" required ${dis}></label>
-        <label class="fld"><span>Libellé (facultatif)</span><input name="label" value="${esc(x.label || '')}" placeholder="ex. Astreinte, Soirée…" maxlength="30" ${dis}></label>
+      <div class="fld"><span>Quel créneau ?</span><div class="seg wide">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" class="${kind === k ? 'on' : ''}" ${dis}>${l}</button>`).join('')}</div></div>
+      <div class="f-grid g2 xs-hours" ${kind === 'time' ? '' : 'hidden'}>
+        <label class="fld"><span>De</span><input type="time" name="time" value="${esc(x.time)}" step="300" ${dis}></label>
+        <label class="fld"><span>À</span><input type="time" name="end" value="${esc(end0)}" step="300" ${dis}></label>
       </div>
+      <p class="muted xs-sum"></p>
+      <label class="fld"><span>Libellé (facultatif)</span><input name="label" value="${esc(x.label || '')}" placeholder="ex. Astreinte, Soirée…" maxlength="30" ${dis}></label>
       <div class="fld"><span>Quand ?</span><div class="seg wide"><button type="button" data-many="0" class="${many ? '' : 'on'}" ${dis}>Ce jour seulement</button><button type="button" data-many="1" class="${many ? 'on' : ''}" ${dis}>Plusieurs jours</button></div></div>
       <div class="f-grid g2">
         <label class="fld"><span class="xs-from">${many ? 'À partir du' : 'Le'}</span><input type="date" name="from" value="${esc(x.from)}" ${dis}></label>
@@ -349,34 +360,68 @@
     UI.modal({
       title: editing ? 'Créneau spécial' : 'Ajouter un créneau spécial', subtitle: 'Pour certains techniciens seulement', icon: 'clock', body, footer, cls: 'small',
       onMount(el, m) {
-        if (ro) return;
         const f = el.querySelector('form');
+        /** le créneau tel qu'il est saisi : { period } ou { time, span } ; null si les heures sont incohérentes */
+        const draft = () => {
+          if (kind !== 'time') return { period: kind };
+          const a = f.elements.time.value, b = f.elements.end.value;
+          if (!/^\d{2}:\d{2}$/.test(a)) return null;
+          if (!/^\d{2}:\d{2}$/.test(b)) return { time: a, span: 1 };
+          if (U.tmin(b) <= U.tmin(a)) return null;
+          return { time: a, span: Math.min(12, Math.ceil((U.tmin(b) - U.tmin(a)) / L)) };
+        };
+        const showSum = () => {
+          const d = draft(), t = d ? Store.xslotTimes(d) : [];
+          el.querySelector('.xs-sum').textContent = t.length ? `${t.length > 1 ? t.length + ' créneaux' : '1 créneau'} : ${t.map(U.tl).join(', ')}` : "L'heure de fin doit être après l'heure de début";
+        };
+        showSum();
+        if (ro) return;
         el.querySelectorAll('.tp').forEach(b => b.addEventListener('click', () => {
           const id = b.dataset.tid, i = x.techIds.indexOf(id);
           if (i >= 0) x.techIds.splice(i, 1); else x.techIds.push(id);
           b.classList.toggle('on', x.techIds.includes(id));
         }));
+        el.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => {
+          kind = b.dataset.kind;
+          el.querySelectorAll('[data-kind]').forEach(y => y.classList.toggle('on', y === b));
+          el.querySelector('.xs-hours').hidden = kind !== 'time';
+          showSum();
+        }));
+        ['time', 'end'].forEach(n => f.elements[n].addEventListener('input', showSum));
         el.querySelectorAll('[data-many]').forEach(b => b.addEventListener('click', () => {
           many = b.dataset.many === '1';
           el.querySelectorAll('[data-many]').forEach(y => y.classList.toggle('on', y === b));
           el.querySelector('.xs-until').hidden = !many; el.querySelector('.xs-from').textContent = many ? 'À partir du' : 'Le';
         }));
         el.querySelector('[data-save]').addEventListener('click', async () => {
-          x.time = f.elements.time.value; x.label = f.elements.label.value.trim();
-          x.from = f.elements.from.value || day; x.until = many ? (f.elements.until.value || '') : x.from;
+          const d = draft();
           if (!x.techIds.length) return UI.toast('Choisissez au moins un technicien', 'warn');
-          if (!/^\d{2}:\d{2}$/.test(x.time)) return UI.toast("Indiquez l'heure du créneau", 'warn');
+          if (!d) return UI.toast(/^\d{2}:\d{2}$/.test(f.elements.time.value) ? "L'heure de fin doit être après l'heure de début" : "Indiquez l'heure du créneau", 'warn');
+          delete x.period; delete x.time; delete x.span;
+          Object.assign(x, d);
+          x.label = f.elements.label.value.trim();
+          x.from = f.elements.from.value || day; x.until = many ? (f.elements.until.value || '') : x.from;
           if (x.until && x.until < x.from) return UI.toast('La date de fin est avant la date de début', 'warn');
-          if (Cal.allSlots().includes(x.time)) return UI.toast(`${U.tl(x.time)} est déjà un créneau normal pour tout le monde`, 'warn');
+          // il faut que le créneau ajoute au moins une ligne un des jours concernés (une semaine suffit : la grille se répète)
+          const times = Store.xslotTimes(x), days = [];
+          for (let dd = x.from, i = 0; i < 7 && (!x.until || dd <= x.until); i++, dd = U.addDays(dd, 1)) if (Cal.isWorkDay(dd)) days.push(dd);
+          if (!days.length) return UI.toast(many ? 'Aucun jour travaillé sur cette période' : `Le ${U.dayLong(x.from).toLowerCase()} n'est pas un jour travaillé (réglage dans Administration › Jours travaillés)`, 'warn');
+          if (!days.some(dd => { const n = new Set(Cal.slotsFor(dd)); return times.some(t => !n.has(t)); })) {
+            const what = { am: 'Le matin est déjà travaillé par', pm: "L'après-midi est déjà travaillé par", day: 'La journée est déjà travaillée par' }[x.period]
+              || (times.length > 1 ? 'Ces heures sont déjà des créneaux normaux pour' : `${U.tl(x.time)} est déjà un créneau normal pour`);
+            return UI.toast(`${what} tout le monde ${many ? 'ces jours-là' : 'ce jour-là'}`, 'warn');
+          }
+          const lbl = Store.xslotLabel(x).toLowerCase();
           const when = x.until === x.from ? whenLabel(x.from) : `du ${whenLabel(x.from)}${x.until ? ' au ' + whenLabel(x.until) : ' (sans fin)'}`;
-          const ok = await Store.commit([{ op: 'put', col: 'extraSlots', item: U.clone(x) }], { log: { kind: editing ? 'edit' : 'create', text: `${editing ? 'Créneau spécial modifié' : 'Créneau spécial ajouté'} : ${U.tl(x.time)}${x.label ? ' (' + x.label + ')' : ''} — ${techNames(x.techIds)}, ${when}`, ref: { col: 'extraSlots', id: x.id, date: x.from } } });
+          const ok = await Store.commit([{ op: 'put', col: 'extraSlots', item: U.clone(x) }], { log: { kind: editing ? 'edit' : 'create', text: `${editing ? 'Créneau spécial modifié' : 'Créneau spécial ajouté'} : ${lbl}${x.label ? ' (' + x.label + ')' : ''} — ${techNames(x.techIds)}, ${when}`, ref: { col: 'extraSlots', id: x.id, date: x.from } } });
           if (ok) { m.close(); UI.toast('Créneau spécial enregistré', 'success', { action: { label: 'Annuler', fn: Store.undo } }); }
         });
         const del = el.querySelector('[data-del]');
         if (del) del.addEventListener('click', async () => {
-          if (!(await UI.confirm(`Supprimer le créneau spécial de <b>${U.tl(editing.time)}</b> (${esc(techNames(editing.techIds))}) ?<br><small>Les rendez-vous déjà posés à cette heure restent affichés.</small>`, { danger: true, ok: 'Supprimer' }))) return;
+          const lbl = Store.xslotLabel(editing).toLowerCase();
+          if (!(await UI.confirm(`Supprimer le créneau spécial « <b>${esc(lbl)}</b> » (${esc(techNames(editing.techIds))}) ?<br><small>Les rendez-vous déjà posés sur ces créneaux restent affichés.</small>`, { danger: true, ok: 'Supprimer' }))) return;
           m.close();
-          const ok = await Store.commit([{ op: 'del', col: 'extraSlots', id: editing.id }], { log: { kind: 'delete', text: `Créneau spécial supprimé : ${U.tl(editing.time)} — ${techNames(editing.techIds)}` } });
+          const ok = await Store.commit([{ op: 'del', col: 'extraSlots', id: editing.id }], { log: { kind: 'delete', text: `Créneau spécial supprimé : ${lbl} — ${techNames(editing.techIds)}` } });
           if (ok) UI.toast('Créneau spécial supprimé', 'info', { action: { label: 'Annuler', fn: Store.undo } });
         });
       }
@@ -412,7 +457,7 @@
     const hol = H.get(target.date);
     if (target.hol || hol) { UI.toast(`${hol ? hol.icon + ' ' + esc(hol.name) + ' : ' : ''}jour férié bloqué pour tout le monde`, 'warn'); G.App.render(); return; }
     const mode = Cal.dayMode(target.date);
-    const special = target.tech && Store.extraSlotsOn(target.date, [target.tech]).some(x => x.time === target.time);
+    const special = target.tech && Store.extraTimesOn(target.date, [target.tech]).has(target.time);
     if (target.off || (!special && (mode === 'off' || (mode === 'am' && !Cal.isAM(target.time)) || (mode === 'pm' && Cal.isAM(target.time))))) { UI.toast('Créneau non travaillé (ex. vendredi après-midi)', 'warn'); G.App.render(); return; }
     const next = U.clone(it);
     let techIds = it.techIds.slice();

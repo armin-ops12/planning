@@ -230,9 +230,9 @@
       <div class="ad-head sub"><div><h3>Jours travaillés</h3><p class="muted">Par défaut, le vendredi ne compte que la matinée, comme sur l'ancien planning.</p></div></div>
       <div class="days-edit">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="de"><b>${U.cap(U.JOURS[d])}</b><select class="sel" name="day-${d}">${modes.map(([k, l]) => `<option value="${k}" ${(s.dayConfig[d] || 'off') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}</div>
       <div class="ad-save"><button class="btn primary" data-action="save-slots">${U.ic('check')} Enregistrer</button></div>
-      <div class="ad-head sub"><div><h3>Créneaux spéciaux</h3><p class="muted">Lignes en plus pour certains techniciens seulement (tôt le matin, entre midi et deux, en soirée…). On peut aussi les ajouter depuis le planning avec le bouton « Créneau » sous le jour.</p></div><button class="btn sm primary" data-action="xslot-new">${U.ic('plus')} Ajouter</button></div>
-      <div class="ad-list">${(Store.db.extraSlots || []).slice().sort((a, b) => (b.from || '').localeCompare(a.from || '') || U.tmin(a.time) - U.tmin(b.time)).map(x => `<div class="ad-row ${x.until && x.until < U.today() ? 'muted-row' : ''}">
-        <span class="xs-time">${U.tl(x.time)}</span>
+      <div class="ad-head sub"><div><h3>Créneaux spéciaux</h3><p class="muted">Lignes en plus pour certains techniciens seulement : un après-midi normalement non travaillé (ex. le vendredi), une journée, tôt le matin, en soirée… On peut aussi les ajouter depuis le planning avec le bouton « Créneau » sous le jour.</p></div><button class="btn sm primary" data-action="xslot-new">${U.ic('plus')} Ajouter</button></div>
+      <div class="ad-list">${(Store.db.extraSlots || []).slice().sort((a, b) => (b.from || '').localeCompare(a.from || '') || U.tmin(Store.xslotTimes(a)[0] || '0:00') - U.tmin(Store.xslotTimes(b)[0] || '0:00')).map(x => `<div class="ad-row ${x.until && x.until < U.today() ? 'muted-row' : ''}">
+        <span class="xs-time">${esc(Store.xslotLabel(x))}</span>
         <div class="ad-main"><b>${esc(x.techIds.map(Store.techName).join(', '))}${x.label ? ` <span class="pill">${esc(x.label)}</span>` : ''}</b><small>${x.until === x.from ? 'le ' + U.dmy(x.from) : `du ${U.dmy(x.from)} ${x.until ? 'au ' + U.dmy(x.until) : '— sans fin'}`}</small></div>
         <button class="btn sm ghost" data-action="open-xslot" data-id="${x.id}">${U.ic('edit')} Modifier</button></div>`).join('') || '<p class="muted pad">Aucun créneau spécial pour le moment.</p>'}</div>`;
   }

@@ -100,9 +100,9 @@
     return h + '</div>';
   };
   /** colonne des heures ; special = Map heure → créneau spécial (cliquable pour le modifier) */
-  Views.timesCol = (slots, special) => { const pm = Cal.pmIndex(slots); return `<div class="times">${slots.map((t, i) => { const x = special && special.get(t); return `<div class="tl ${i === pm && pm > 0 ? 'pm1' : ''} ${x ? 'xs' : ''}"${x ? ` data-action="open-xslot" data-id="${x.id}" data-tip="Créneau spécial${x.label ? ' « ' + esc(x.label) + ' »' : ''} : ${esc(x.techIds.map(Store.techName).join(', '))} — cliquer pour modifier"` : ''}>${U.tl(t)}</div>`; }).join('')}</div>`; };
+  Views.timesCol = (slots, special) => { const pm = Cal.pmIndex(slots); return `<div class="times">${slots.map((t, i) => { const x = special && special.get(t); return `<div class="tl ${i === pm && pm > 0 ? 'pm1' : ''} ${x ? 'xs' : ''}"${x ? ` data-action="open-xslot" data-id="${x.id}" data-tip="Créneau spécial${x.label ? ' « ' + esc(x.label) + ' »' : ''} (${esc(Store.xslotLabel(x).toLowerCase())}) : ${esc(x.techIds.map(Store.techName).join(', '))} — cliquer pour modifier"` : ''}>${U.tl(t)}</div>`; }).join('')}</div>`; };
   /** créneaux spéciaux d'un jour pour ces techniciens, par heure */
-  Views.specialMap = (date, techIds) => new Map(Store.extraSlotsOn(date, techIds).map(x => [x.time, x]));
+  Views.specialMap = (date, techIds) => Store.extraTimesOn(date, techIds);
 
   function decoRow(d) {
     const canEdit = Store.can('edit');
@@ -133,7 +133,7 @@
       const isToday = d === U.today();
       const fill = Math.max(0, slots.length - 1 - decos.length);
       return `<div class="drow ${hol ? 'is-hol' : ''} ${isToday ? 'is-today' : ''}" style="--ns:${slots.length}">
-        <div class="dlabel"><b>${U.dayShort(d)}</b><span>${U.dm(d)}</span>${canEdit && !hol ? `<button class="blk-btn" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer ${esc(t.name)} (absence, congé, quelques heures…)">${U.ic('ban')}<span>Bloquer</span></button><button class="blk-btn xs-btn" data-action="xslot-new" data-tech="${t.id}" data-date="${d}" data-tip="Ajouter un créneau spécial pour ${esc(t.name)}">${U.ic('clock')}<span>Créneau</span></button>` : ''}</div>
+        <div class="dlabel"><b>${U.dayShort(d)}</b><span>${U.dm(d)}</span>${canEdit && !hol ? `<button class="blk-btn" data-action="block" data-tech="${t.id}" data-date="${d}" data-tip="Bloquer ${esc(t.name)} (absence, congé, quelques heures…)">${U.ic('ban')}<span>Bloquer</span></button><button class="blk-btn xs-btn" data-action="xslot-new" data-tech="${t.id}" data-date="${d}" data-tip="Créneau spécial pour ${esc(t.name)} : une heure, un après-midi, une journée…">${U.ic('clock')}<span>Créneau</span></button>` : ''}</div>
         <div class="dmain">${Views.timesCol(slots, special)}${Views.slotsBlock({ techId: t.id, date: d, slots, items, blocks, hol, variant: 'plan', special: new Set(special.keys()) })}</div>
         ${showDeco ? `<div class="ddeco ${hol ? 'is-hol' : ''}" data-drop="deco" data-tech="${t.id}" data-date="${d}"${hol ? ' data-hol="1"' : ''}>
           ${canEdit && !hol ? `<button class="deco-add" data-action="deco-new" data-tech="${t.id}" data-date="${d}">${U.ic('plus')} Ajout</button>` : `<div class="deco-add ro">${hol ? esc(hol.name) : ''}</div>`}
