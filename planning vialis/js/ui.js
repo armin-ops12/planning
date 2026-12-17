@@ -57,7 +57,7 @@
   UI.confirm = (text, opt) => new Promise(res => {
     opt = opt || {};
     UI.modal({
-      title: opt.title || 'Confirmation', icon: opt.danger ? 'alert' : 'help', iconColor: opt.danger ? '#ef4444' : undefined, cls: 'small',
+      title: opt.title || 'Confirmation', icon: opt.danger || opt.warn ? 'alert' : 'help', iconColor: opt.danger ? '#ef4444' : opt.warn ? '#f59e0b' : undefined, cls: 'small',
       body: `<p class="confirm-t">${text}</p>`,
       footer: `<button class="btn ghost" data-close>Annuler</button><button class="btn ${opt.danger ? 'danger' : 'primary'}" data-ok>${opt.ok || 'Confirmer'}</button>`,
       onMount: (el, m) => { const b = el.querySelector('[data-ok]'); b.onclick = () => { m.close(true); }; setTimeout(() => b.focus(), 80); },
@@ -177,7 +177,7 @@
     if (!z) return null;
     return { el: z, kind: z.dataset.drop, tech: z.dataset.tech, date: z.dataset.date, time: z.dataset.time, hol: z.dataset.hol === '1', off: z.dataset.off === '1' };
   }
-  function clearHi() { U.$$('.drop-hi').forEach(e => e.classList.remove('drop-hi', 'bad')); }
+  function clearHi() { U.$$('.drop-hi').forEach(e => e.classList.remove('drop-hi', 'bad', 'warn')); }
   function scroller(el) { let p = el; while (p && p !== document.body) { const s = getComputedStyle(p); if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (p.scrollHeight > p.clientHeight || p.scrollWidth > p.clientWidth)) return p; p = p.parentElement; } return document.getElementById('view'); }
 
   function onDown(e) {
@@ -227,14 +227,17 @@
     if (d && d.kind === want) {
       st.target = d;
       const bad = d.hol || d.off;
+      let blk = null;  // technicien bloqué à cet endroit (absence) : on prévient, le dépôt reste possible
       if (want === 'slot') {
         const box = d.el.parentElement; const slots = U.$$('[data-drop="slot"]', box);
         const it = G.Store.db.interventions.find(x => x.id === st.id);
         const i0 = slots.indexOf(d.el); const n = Math.min((it && it.span) || 1, slots.length - i0);
-        for (let i = i0; i < i0 + n; i++) slots[i].classList.add('drop-hi'), bad && slots[i].classList.add('bad');
+        const times = slots.map(s => s.dataset.time);
+        if (!bad) blk = G.Store.blocksOn(d.date, d.tech).find(b => { const r = G.Cal.blockRange(times, b); return r && r[0] < i0 + n && i0 < r[0] + r[1]; }) || null;
+        for (let i = i0; i < i0 + n; i++) slots[i].classList.add('drop-hi'), bad && slots[i].classList.add('bad'), blk && slots[i].classList.add('warn');
       } else { d.el.classList.add('drop-hi'); if (bad) d.el.classList.add('bad'); }
       const t = G.Store.tech(d.tech);
-      st.label.innerHTML = `${bad ? '⛔ ' : ''}${U.esc(t ? t.name : '')} · ${U.dayShort(d.date)} ${U.dm(d.date)}${d.time ? ' · ' + U.tl(d.time) : ''}${(e.ctrlKey || e.altKey) ? ' · <b>copie</b>' : ''}`;
+      st.label.innerHTML = `${bad ? '⛔ ' : blk ? '⚠ ' : ''}${U.esc(t ? t.name : '')} · ${U.dayShort(d.date)} ${U.dm(d.date)}${d.time ? ' · ' + U.tl(d.time) : ''}${blk ? ` · <b>bloqué (${U.esc(blk.reason || 'absent')})</b>` : ''}${(e.ctrlKey || e.altKey) ? ' · <b>copie</b>' : ''}`;
       st.label.style.transform = `translate3d(${e.clientX + 16}px,${e.clientY + 18}px,0)`;
       st.label.classList.add('on');
     } else st.label.classList.remove('on');

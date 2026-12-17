@@ -26,10 +26,50 @@
       });
       Store.blocksOn(it.date, tid).forEach(bk => {
         const r = Cal.blockRange(slots, bk); if (!r) return;
-        if (r[0] < i1 && i0 < r[0] + r[1]) out.push({ lvl: 'bad', txt: `${tn} est indisponible (${bk.reason}, ${Store.blockLabel(bk)})` });
+        if (r[0] < i1 && i0 < r[0] + r[1]) out.push({ lvl: 'bad', blk: true, txt: `${tn} est indisponible (${bk.reason}, ${Store.blockLabel(bk)})` });
       });
     });
     return out;
+  };
+
+  /* ---------------------------------------------------------------- technicien bloqué (absence, congé…) ce jour-là
+     On prévient dès que le technicien et la date sont choisis, mais on peut quand même mettre le rendez-vous. */
+  /** absences des techniciens du rendez-vous ce jour-là ; hit = l'absence couvre l'horaire choisi */
+  Forms.blocksFor = it => {
+    const out = [];
+    (it.techIds || []).forEach(tid => {
+      const slots = Store.daySlots(it.date, [tid], [it.time]);
+      const i0 = slots.indexOf(it.time), i1 = i0 + (it.span || 1);
+      Store.blocksOn(it.date, tid).forEach(bk => {
+        const r = Cal.blockRange(slots, bk);
+        out.push({ tid, bk, hit: !!r && i0 >= 0 && r[0] < i1 && i0 < r[0] + r[1] });
+      });
+    });
+    return out;
+  };
+  const blockWhen = bk => ({ day: 'toute la journée', am: 'le matin', pm: "l'après-midi" }[bk.period] || 'de ' + Store.blockLabel(bk).replace(' → ', ' à '));
+  const blockWhy = bk => `${bk.reason || 'Absent'}${bk.note ? ' — ' + bk.note : ''}`;
+  /** demande confirmation pour les absences touchées (sauf celles déjà acceptées) ; true = on peut enregistrer */
+  Forms.confirmBlocks = async (it, ack) => {
+    const hits = Forms.blocksFor(it).filter(x => x.hit && !(ack && ack.has(x.bk.id)));
+    if (!hits.length) return true;
+    const lines = hits.map(x => `<b>${esc(Store.techName(x.tid))}</b> n'est pas disponible ${esc(blockWhen(x.bk))} (${esc(blockWhy(x.bk))})`).join('<br>');
+    return UI.confirm(`${lines}<br><small>${esc(U.cap(U.fmtLong(it.date)))} à ${U.tl(it.time)}</small><br><br>Mettre le rendez-vous quand même ?`, { title: 'Technicien bloqué ce jour-là', ok: 'Mettre quand même', warn: true });
+  };
+  /** clic sur une absence dans le planning : la modifier, ou créer quand même un rendez-vous à cet endroit */
+  Actions.blockClick = (id, el, e) => {
+    const bk = Store.db.blocks.find(b => b.id === id); if (!bk) return;
+    if (!Store.can('edit')) return Forms.block({ id });
+    const pt = e && e.clientX ? { x: e.clientX, y: e.clientY } : (() => { const r = el.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 10 }; })();
+    // créneau sous la souris (l'absence est posée par-dessus) ; à défaut, le début de l'absence
+    const under = document.elementsFromPoint(pt.x, pt.y).find(x => x.classList && x.classList.contains('slot') && x.dataset.time && x.dataset.tech === bk.techId);
+    const sl = Store.daySlots(bk.date, [bk.techId]), r = Cal.blockRange(sl, bk);
+    const time = under ? under.dataset.time : (r ? sl[r[0]] : sl[0]);
+    UI.menu(pt, [
+      { head: `${esc(Store.techName(bk.techId))} bloqué : ${esc(blockWhy(bk))} (${esc(Store.blockLabel(bk))})` },
+      { label: `Créer un rendez-vous quand même${time ? ' à ' + U.tl(time) : ''}…`, icon: 'plus', fn: () => Forms.item({ techId: bk.techId, date: bk.date, time, ackBlocks: [bk.id] }) },
+      { label: "Modifier l'absence…", icon: 'edit', fn: () => Forms.block({ id }) }
+    ]);
   };
 
   /* ---------------------------------------------------------------- champ Commune : menu déroulant + « Autre village » libre */
@@ -88,6 +128,7 @@
         <label class="fld"><span>Créneau</span><select name="time" ${dis}></select></label>
         <label class="fld"><span>Durée</span><select name="span" ${dis}></select></label>
       </div>
+      <div class="conflicts blk-warn"></div>
       <label class="fld"><span>Nom du client / site</span><input name="name" class="big up" value="${esc(it.name)}" placeholder="ex. MULLER" maxlength="60" ${dis} autofocus></label>
       <div class="f-grid g2a">
         <label class="fld"><span>${U.ic('pin')} Adresse (n° et rue)</span><input name="address" class="big up" value="${esc(it.address)}" placeholder="ex. 12 RUE DES VOSGES" maxlength="90" ${dis}></label>
@@ -142,8 +183,9 @@
         };
         const refresh = () => {
           it.date = sel('date').value || it.date; it.time = sel('time').value || it.time; it.span = +sel('span').value || 1;
-          const c = Forms.conflicts(it, editing && editing.id);
-          el.querySelector('.conflicts').innerHTML = c.map(x => `<div class="cf ${x.lvl}">${U.ic('alert')} ${esc(x.txt)}</div>`).join('');
+          const c = Forms.conflicts(it, editing && editing.id).filter(x => !x.blk);
+          el.querySelector('.conflicts:not(.blk-warn)').innerHTML = c.map(x => `<div class="cf ${x.lvl}">${U.ic('alert')} ${esc(x.txt)}</div>`).join('');
+          el.querySelector('.blk-warn').innerHTML = Forms.blocksFor(it).map(x => `<div class="cf ${x.hit ? 'bad' : ''}">${U.ic(x.hit ? 'ban' : 'alert')}<span><b>${esc(Store.techName(x.tid))}</b> n'est pas disponible ${esc(blockWhen(x.bk))} (${esc(blockWhy(x.bk))})${x.hit ? ' — vous pouvez quand même mettre le rendez-vous' : ' — le créneau choisi est en dehors'}</span></div>`).join('');
           el.querySelector('.duo-hint').hidden = it.techIds.length < 2;
         };
         fillTimes(); refresh();
@@ -176,6 +218,9 @@
           if (!it.name && !it.address) { UI.toast('Indiquez au moins un nom ou une adresse', 'warn'); sel('name').focus(); return; }
           if (!it.techIds.length) return UI.toast('Choisissez un technicien', 'warn');
           if (H.get(it.date)) { const h = H.get(it.date); if (!(await UI.confirm(`Le ${U.fmtLong(it.date)} est un jour férié (${esc(h.name)}) : la journée est bloquée.<br>Planifier quand même ?`, { ok: 'Planifier quand même' }))) return; }
+          // une modification qui ne change ni la date, ni l'horaire, ni les techniciens ne redemande rien
+          const placed = !editing || editing.date !== it.date || editing.time !== it.time || (editing.span || 1) !== it.span || editing.techIds.join() !== it.techIds.join();
+          if (placed && !(await Forms.confirmBlocks(it, new Set(opts.ackBlocks || [])))) return;
           const before = editing ? `${techNames(editing.techIds)} ${whenLabel(editing.date, editing.time)}` : '';
           const ok = await Store.commit([{ op: 'put', col: 'interventions', item: U.clone(it) }], {
             log: { kind: editing ? 'edit' : 'create', text: editing ? `Modification : ${desc(it)} (${before} → ${techNames(it.techIds)} ${whenLabel(it.date, it.time)})${it.procable && !editing.procable ? ' · saisie dans Procable' : ''}` : `Création : ${desc(it)} — ${techNames(it.techIds)}, ${whenLabel(it.date, it.time)}${it.urgent ? ' · URGENTE' : ''}${it.procable ? ' · saisie dans Procable' : ''}`, ref: { col: 'interventions', id: it.id, date: it.date } }
@@ -449,6 +494,8 @@
   };
   Actions.resize = async (id, span) => {
     const it = Store.db.interventions.find(x => x.id === id); if (!it || it.span === span) { G.App.render(); return; }
+    const before = new Set(Forms.blocksFor(it).filter(x => x.hit).map(x => x.bk.id));
+    if (!(await Forms.confirmBlocks(Object.assign(U.clone(it), { span }), before))) { G.App.render(); return; }
     await Actions.patchItem(id, { span }, `Durée modifiée : ${desc(it)} → ${span} créneau${span > 1 ? 'x' : ''}`);
   };
   /** Déplacement par glisser-déposer. Un rendez-vous en duo se déplace pour TOUS ses techniciens. */
@@ -471,7 +518,8 @@
     next.span = Math.max(1, Math.min(it.span || 1, slots.length - slots.indexOf(next.time)));
     if (copy) { next.id = U.uid('i'); delete next.createdAt; delete next.createdBy; next.status = Store.db.settings.defaultStatus || 'planifie'; next.procable = false; }
     if (!copy && next.date === it.date && next.time === it.time && next.techIds.join() === it.techIds.join()) return;
-    const conf = Forms.conflicts(next, copy ? null : id).filter(c => c.lvl !== 'bad' || !/férié/.test(c.txt));
+    if (!(await Forms.confirmBlocks(next))) { G.App.render(); return; }
+    const conf = Forms.conflicts(next, copy ? null : id).filter(c => !c.blk && (c.lvl !== 'bad' || !/férié/.test(c.txt)));
     const duo = next.techIds.length > 1;
     G.App.markFlash(next.id);
     const ok = await Store.commit([{ op: 'put', col: 'interventions', item: next }], {

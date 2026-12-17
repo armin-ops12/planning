@@ -369,7 +369,7 @@
     'open-item': el => Forms.item({ id: el.dataset.id }),
     'open-deco': el => Forms.deco({ id: el.dataset.id }),
     'deco-new': el => Forms.deco({ techId: el.dataset.tech, date: el.dataset.date }),
-    'open-block': el => Forms.block({ id: el.dataset.id }),
+    'open-block': (el, e) => Actions.blockClick(el.dataset.id, el, e),
     block: el => Forms.block({ techId: el.dataset.tech, date: el.dataset.date }),
     'xslot-new': el => Forms.xslot({ techId: el.dataset.tech, date: el.dataset.date }),
     'open-xslot': el => Forms.xslot({ id: el.dataset.id }),
